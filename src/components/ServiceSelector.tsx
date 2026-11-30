@@ -1,18 +1,30 @@
 import React from 'react';
-import { Scissors, Sparkles, Crown, Ruler, Check, Clock } from 'lucide-react';
-import type { Service } from '../types';
+import { Scissors, Sparkles, Crown, Ruler, Check, Clock, Droplets, Eye, Sun, AlertCircle } from 'lucide-react';
+import type { Service, UnavailableReason } from '../types';
 import { formatCurrency } from '../utils/mask';
 
 interface ServiceSelectorProps {
   services: Service[];
   selectedService: Service | null;
   onSelectService: (service: Service) => void;
+  selectedTime: string;
+  getUnavailableReason: (service: Service) => UnavailableReason | null;
 }
+
+const UNAVAILABLE_MESSAGE: Record<UnavailableReason, string> = {
+  shift_limit: 'Não termina antes do fim do turno neste horário',
+  booked: 'Conflita com outro agendamento',
+  blocked: 'Horário bloqueado',
+  past: 'Horário já passou',
+  closed: 'Fora do expediente',
+};
 
 export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
   services,
   selectedService,
   onSelectService,
+  selectedTime,
+  getUnavailableReason,
 }) => {
   const getIcon = (iconName: Service['iconName']) => {
     switch (iconName) {
@@ -32,6 +44,12 @@ export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
         return <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'ruler':
         return <Ruler className="w-5 h-5 sm:w-6 sm:h-6" />;
+      case 'droplets':
+        return <Droplets className="w-5 h-5 sm:w-6 sm:h-6" />;
+      case 'eye':
+        return <Eye className="w-5 h-5 sm:w-6 sm:h-6" />;
+      case 'sun':
+        return <Sun className="w-5 h-5 sm:w-6 sm:h-6" />;
       default:
         return <Scissors className="w-5 h-5 sm:w-6 sm:h-6" />;
     }
@@ -41,28 +59,35 @@ export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
     <div className="w-full">
       <div className="mb-4">
         <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-          1. Escolha o Serviço
+          2. Escolha o Serviço
         </h2>
         <p className="text-sm text-zinc-400 mt-1">
-          Selecione o procedimento desejado para ver os horários disponíveis.
+          Horário escolhido: <strong className="text-gold-400 font-semibold">{selectedTime}</strong>. Serviços que não cabem até o fim do turno ficam indisponíveis.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
         {services.map((service) => {
           const isSelected = selectedService?.id === service.id;
+          const reason = getUnavailableReason(service);
+          const isDisabled = Boolean(reason);
 
           return (
             <div
               key={service.id}
-              onClick={() => onSelectService(service)}
-              className={`relative cursor-pointer rounded-2xl p-4 sm:p-5 transition-all duration-200 select-none text-left flex flex-col justify-between border ${
-                isSelected
-                  ? 'bg-gradient-to-b from-[#18181F] to-[#121215] border-gold-500 shadow-gold-sm ring-1 ring-gold-500/50'
-                  : 'bg-[#121215] border-[#27272A] hover:border-zinc-700 hover:bg-[#16161B]'
+              onClick={() => {
+                if (!isDisabled) onSelectService(service);
+              }}
+              aria-disabled={isDisabled}
+              className={`relative rounded-2xl p-4 sm:p-5 transition-all duration-200 select-none text-left flex flex-col justify-between border ${
+                isDisabled
+                  ? 'bg-[#101013] border-zinc-900 opacity-50 cursor-not-allowed'
+                  : isSelected
+                  ? 'cursor-pointer bg-gradient-to-b from-[#18181F] to-[#121215] border-gold-500 shadow-gold-sm ring-1 ring-gold-500/50'
+                  : 'cursor-pointer bg-[#121215] border-[#27272A] hover:border-zinc-700 hover:bg-[#16161B]'
               }`}
             >
-              {service.badge && (
+              {service.badge && !isDisabled && (
                 <div className="absolute top-3 right-3">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gold-500/10 text-gold-400 border border-gold-500/30">
                     <Sparkles className="w-2.5 h-2.5" />
@@ -84,7 +109,7 @@ export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
                       {getIcon(service.iconName)}
                     </div>
                     <div>
-                      <h3 className="font-bold text-base sm:text-lg text-white group-hover:text-gold-300">
+                      <h3 className="font-bold text-base sm:text-lg text-white">
                         {service.name}
                       </h3>
                       <div className="flex items-center gap-1 text-xs text-zinc-400 mt-0.5">
@@ -95,9 +120,11 @@ export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
                   </div>
                 </div>
 
-                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed mt-2 mb-4">
-                  {service.description}
-                </p>
+                {service.description && (
+                  <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed mt-2 mb-4">
+                    {service.description}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80 mt-auto">
@@ -108,15 +135,22 @@ export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
                   </span>
                 </div>
 
-                <div
-                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
-                    isSelected
-                      ? 'bg-gold-500 text-black'
-                      : 'border border-zinc-700 bg-zinc-900 text-transparent'
-                  }`}
-                >
-                  <Check className="w-4 h-4 stroke-[3]" />
-                </div>
+                {isDisabled ? (
+                  <span className="flex items-center gap-1 text-[11px] text-amber-400/90 text-right max-w-[55%]">
+                    <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>{UNAVAILABLE_MESSAGE[reason!]}</span>
+                  </span>
+                ) : (
+                  <div
+                    className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+                      isSelected
+                        ? 'bg-gold-500 text-black'
+                        : 'border border-zinc-700 bg-zinc-900 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-4 h-4 stroke-[3]" />
+                  </div>
+                )}
               </div>
             </div>
           );

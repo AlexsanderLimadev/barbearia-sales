@@ -1,6 +1,6 @@
 import React from 'react';
 import { Calendar as CalendarIcon, Sun, Moon, Coffee, AlertCircle } from 'lucide-react';
-import type { DayOption, Service, TimeSlot } from '../types';
+import type { DayOption, ShiftSlots, TimeSlot } from '../types';
 import { formatDatePortuguese } from '../utils/date-time';
 
 interface DateTimeSelectorProps {
@@ -9,10 +9,23 @@ interface DateTimeSelectorProps {
   onSelectDate: (dateStr: string) => void;
   selectedTime: string; // HH:mm
   onSelectTime: (timeStr: string) => void;
-  morningSlots: TimeSlot[];
-  afternoonNightSlots: TimeSlot[];
-  selectedService: Service;
+  shiftSlots: ShiftSlots[];
 }
+
+const getDisabledSlotLabel = (reason?: TimeSlot['disabledReason']) => {
+  switch (reason) {
+    case 'past':
+      return 'Encerrado';
+    case 'closed':
+      return 'Fechado';
+    case 'blocked':
+      return 'Indisponível';
+    case 'booked':
+      return 'Ocupado';
+    default:
+      return 'Indisponível';
+  }
+};
 
 export const DateTimeSelector: React.FC<DateTimeSelectorProps> = ({
   days,
@@ -20,27 +33,8 @@ export const DateTimeSelector: React.FC<DateTimeSelectorProps> = ({
   onSelectDate,
   selectedTime,
   onSelectTime,
-  morningSlots,
-  afternoonNightSlots,
-  selectedService,
+  shiftSlots,
 }) => {
-  const getDisabledSlotLabel = (reason?: TimeSlot['disabledReason']) => {
-    switch (reason) {
-      case 'past':
-        return 'Encerrado';
-      case 'lunch_conflict':
-        return 'Almoço';
-      case 'closing_conflict':
-        return 'Fechamento';
-      case 'booked':
-        return 'Ocupado';
-      case 'blocked':
-        return 'Indisponível';
-      default:
-        return 'Indisponível';
-    }
-  };
-
   const renderSlotGrid = (slots: TimeSlot[]) => {
     return (
       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 sm:gap-2.5">
@@ -87,12 +81,11 @@ export const DateTimeSelector: React.FC<DateTimeSelectorProps> = ({
   return (
     <div className="w-full">
       <div className="mb-4">
-        <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-          <span>2. Escolha Data e Horário</span>
+        <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+          1. Escolha Data e Horário
         </h2>
         <p className="text-sm text-zinc-400 mt-1">
-          Atendimento de segunda a segunda. Selecione um dia para ver os horários para{' '}
-          <strong className="text-gold-400 font-semibold">{selectedService.name}</strong> ({selectedService.durationMinutes} min).
+          Primeiro escolha o dia e o horário. Na próxima etapa você escolhe o serviço.
         </p>
       </div>
 
@@ -101,7 +94,7 @@ export const DateTimeSelector: React.FC<DateTimeSelectorProps> = ({
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs uppercase font-bold tracking-wider text-zinc-400 flex items-center gap-1.5">
             <CalendarIcon className="w-3.5 h-3.5 text-gold-400" />
-            Próximos 14 dias disponíveis (Seg a Seg)
+            Próximos 14 dias
           </span>
           <span className="text-xs text-gold-400/90 font-medium">
             Deslize para ver mais →
@@ -157,65 +150,58 @@ export const DateTimeSelector: React.FC<DateTimeSelectorProps> = ({
 
       {/* Shifts container */}
       <div className="space-y-6">
+        {shiftSlots.map((group, idx) => {
+          const isMorning = group.shift.start < '12:00';
+          const previous = shiftSlots[idx - 1];
 
-        {/* Turno Manhã (08:00 às 12:00) */}
-        <div className="bg-[#121215] border border-zinc-800/90 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-3.5 pb-2.5 border-b border-zinc-800/80">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                <Sun className="w-4 h-4" />
+          return (
+            <React.Fragment key={group.shift.start}>
+              {previous && (
+                <div className="bg-gradient-to-r from-amber-950/20 via-zinc-900/60 to-amber-950/20 border border-amber-500/20 rounded-2xl p-3.5 flex items-center justify-center gap-2.5 text-xs sm:text-sm text-amber-300/90 text-center">
+                  <Coffee className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                  <span>
+                    <strong>Intervalo de almoço ({previous.shift.end} às {group.shift.start}):</strong> nenhum atendimento é agendado neste intervalo.
+                  </span>
+                </div>
+              )}
+
+              <div className="bg-[#121215] border border-zinc-800/90 rounded-2xl p-4 sm:p-5">
+                <div className="flex items-center justify-between mb-3.5 pb-2.5 border-b border-zinc-800/80">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                        isMorning
+                          ? 'bg-amber-500/10 border border-amber-500/20 text-amber-400'
+                          : 'bg-indigo-500/10 border border-indigo-500/20 text-indigo-400'
+                      }`}
+                    >
+                      {isMorning ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-sm sm:text-base text-white">
+                        {isMorning ? 'Turno da Manhã' : 'Turno da Tarde & Noite'}
+                      </h3>
+                      <span className="text-xs text-zinc-400">
+                        {group.shift.start} às {group.shift.end}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-zinc-400 bg-zinc-900 px-2.5 py-1 rounded-full border border-zinc-800">
+                    {group.slots.filter((s) => s.available).length} horários livres
+                  </span>
+                </div>
+
+                {renderSlotGrid(group.slots)}
               </div>
-              <div>
-                <h3 className="font-bold text-sm sm:text-base text-white">
-                  Turno da Manhã
-                </h3>
-                <span className="text-xs text-zinc-400">08:00 às 12:00</span>
-              </div>
-            </div>
-            <span className="text-[11px] text-zinc-400 bg-zinc-900 px-2.5 py-1 rounded-full border border-zinc-800">
-              {morningSlots.filter(s => s.available).length} horários livres
-            </span>
-          </div>
-
-          {renderSlotGrid(morningSlots)}
-        </div>
-
-        {/* Intervalo de Almoço Banner */}
-        <div className="bg-gradient-to-r from-amber-950/20 via-zinc-900/60 to-amber-950/20 border border-amber-500/20 rounded-2xl p-3.5 flex items-center justify-center gap-2.5 text-xs sm:text-sm text-amber-300/90 text-center">
-          <Coffee className="w-4 h-4 text-amber-400 flex-shrink-0" />
-          <span>
-            <strong>Intervalo de Almoço (12:00 às 14:00):</strong> Nenhum atendimento é agendado neste intervalo.
-          </span>
-        </div>
-
-        {/* Turno Tarde / Noite (14:00 às 23:00) */}
-        <div className="bg-[#121215] border border-zinc-800/90 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between mb-3.5 pb-2.5 border-b border-zinc-800/80">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-                <Moon className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="font-bold text-sm sm:text-base text-white">
-                  Turno da Tarde & Noite
-                </h3>
-                <span className="text-xs text-zinc-400">14:00 às 23:00</span>
-              </div>
-            </div>
-            <span className="text-[11px] text-zinc-400 bg-zinc-900 px-2.5 py-1 rounded-full border border-zinc-800">
-              {afternoonNightSlots.filter(s => s.available).length} horários livres
-            </span>
-          </div>
-
-          {renderSlotGrid(afternoonNightSlots)}
-        </div>
-
+            </React.Fragment>
+          );
+        })}
       </div>
 
       <div className="mt-4 flex items-center gap-2 text-xs text-zinc-400 px-1">
         <AlertCircle className="w-4 h-4 text-zinc-400 flex-shrink-0" />
         <span>
-          Horários que ultrapassam o limite do turno ({selectedService.durationMinutes} min de atendimento) ou já passaram hoje são bloqueados automaticamente.
+          Os horários acima consideram o serviço mais curto. Na próxima etapa, cada serviço é checado para confirmar que termina antes do fim do turno.
         </span>
       </div>
     </div>

@@ -3,15 +3,23 @@ export interface Service {
   name: string;
   durationMinutes: number;
   price: number;
-  description: string;
-  iconName: 'scissors' | 'razor' | 'sparkles' | 'ruler' | 'crown';
+  description?: string;
+  iconName: 'scissors' | 'razor' | 'sparkles' | 'ruler' | 'crown' | 'droplets' | 'eye' | 'sun';
   badge?: string;
 }
 
+/** Motivo pelo qual um horário (ou um serviço naquele horário) não pode ser agendado. */
+export type UnavailableReason = 'past' | 'closed' | 'shift_limit' | 'blocked' | 'booked';
+
 export interface TimeSlot {
-  time: string; // "08:00", "08:30", etc.
+  time: string; // "10:00", "10:30", etc.
   available: boolean;
-  disabledReason?: 'past' | 'lunch_conflict' | 'closing_conflict' | 'booked' | 'blocked';
+  disabledReason?: UnavailableReason;
+}
+
+export interface ShiftSlots {
+  shift: { start: string; end: string };
+  slots: TimeSlot[];
 }
 
 export interface DayOption {

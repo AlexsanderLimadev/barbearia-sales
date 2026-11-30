@@ -1,4 +1,44 @@
-import type { DayOption, OperationalStatus, TimeSlot, Booking, BlockedSlot } from '../types';
+import type {
+  DayOption,
+  OperationalStatus,
+  TimeSlot,
+  Booking,
+  BlockedSlot,
+  UnavailableReason,
+  ShiftSlots,
+} from '../types';
+import { BARBERSHOP_SERVICES } from '../constants/services';
+import {
+  WEEKDAY_SHIFTS,
+  SLOT_STEP_MINUTES,
+  getShiftsForDayOfWeek,
+  type Shift,
+} from '../constants/schedule';
+
+/** Menor duração entre os serviços: usada para listar horários antes de escolher o serviço */
+export const MIN_SERVICE_DURATION = Math.min(...BARBERSHOP_SERVICES.map((s) => s.durationMinutes));
+
+export interface AvailabilityContext {
+  bookings: Booking[];
+  blockedSlots: BlockedSlot[];
+  now?: Date;
+}
+
+export function toDateString(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function getDayOfWeekFromDateString(dateStr: string): number {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return new Date(year, month - 1, day).getDay();
+}
+
+export function getShiftsForDate(dateStr: string): Shift[] {
+  return getShiftsForDayOfWeek(getDayOfWeekFromDateString(dateStr));
+}
 
 export function getNextDays(daysCount = 14): DayOption[] {
   const days: DayOption[] = [];
@@ -14,14 +54,9 @@ export function getNextDays(daysCount = 14): DayOption[] {
     const targetDate = new Date();
     targetDate.setDate(now.getDate() + i);
 
-    const year = targetDate.getFullYear();
-    const month = String(targetDate.getMonth() + 1).padStart(2, '0');
-    const day = String(targetDate.getDate()).padStart(2, '0');
-    const dateString = `${year}-${month}-${day}`;
-
     days.push({
       date: targetDate,
-      dateString,
+      dateString: toDateString(targetDate),
       dayOfWeekShort: weekDayNames[targetDate.getDay()],
       dayOfMonth: targetDate.getDate(),
       monthShort: monthNames[targetDate.getMonth()],
@@ -44,174 +79,138 @@ export function formatMinutesToTime(minutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-export function getOperatingStatus(): OperationalStatus {
-  const now = new Date();
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+export function getOperatingStatus(now: Date = new Date()): OperationalStatus {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const shifts = getShiftsForDayOfWeek(now.getDay());
+  const first = shifts[0];
+  const last = shifts[shifts.length - 1];
 
-  const morningStart = 8 * 60; // 08:00 = 480
-  const morningEnd = 12 * 60;   // 12:00 = 720
-  const afternoonStart = 14 * 60; // 14:00 = 840
-  const nightEnd = 23 * 60;     // 23:00 = 1380
+  const current = shifts.find(
+    (s) => minutes >= parseTimeToMinutes(s.start) && minutes < parseTimeToMinutes(s.end)
+  );
 
-  if (currentMinutes >= morningStart && currentMinutes < morningEnd) {
+  if (current) {
+    const isLastShift = current === last;
     return {
       isOpen: true,
       isLunch: false,
       isClosed: false,
       statusLabel: 'Aberto agora',
-      statusDetail: 'Intervalo às 12:00',
+      statusDetail: isLastShift ? `Fecha às ${current.end}` : `Intervalo às ${current.end}`,
       colorClass: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
     };
   }
 
-  if (currentMinutes >= morningEnd && currentMinutes < afternoonStart) {
+  const next = shifts.find((s) => parseTimeToMinutes(s.start) > minutes);
+
+  // Entre dois turnos (almoço)
+  if (next && next !== first) {
     return {
       isOpen: false,
       isLunch: true,
       isClosed: false,
       statusLabel: 'Intervalo de almoço',
-      statusDetail: 'Retorna às 14:00',
+      statusDetail: `Retorna às ${next.start}`,
       colorClass: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
     };
   }
 
-  if (currentMinutes >= afternoonStart && currentMinutes < nightEnd) {
+  // Antes da abertura de hoje
+  if (next && next === first) {
     return {
-      isOpen: true,
+      isOpen: false,
       isLunch: false,
-      isClosed: false,
-      statusLabel: 'Aberto agora',
-      statusDetail: 'Fecha às 23:00',
-      colorClass: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
+      isClosed: true,
+      statusLabel: 'Fechado agora',
+      statusDetail: `Abre hoje às ${first.start}`,
+      colorClass: 'text-zinc-400 bg-zinc-800/60 border-zinc-700/50',
     };
   }
 
+  // Depois do fechamento: amanhã sempre abre às 10:00 (seg–sáb e dom)
   return {
     isOpen: false,
     isLunch: false,
     isClosed: true,
     statusLabel: 'Fechado agora',
-    statusDetail: 'Abre amanhã às 08:00',
+    statusDetail: `Abre amanhã às ${WEEKDAY_SHIFTS[0].start}`,
     colorClass: 'text-zinc-400 bg-zinc-800/60 border-zinc-700/50',
   };
 }
 
-export function generateAvailableTimeSlots(
-  selectedDateStr: string,
-  serviceDurationMinutes: number,
-  existingBookings: Booking[],
-  blockedSlots: BlockedSlot[]
-): { morning: TimeSlot[]; afternoonNight: TimeSlot[] } {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  const todayStr = `${year}-${month}-${day}`;
-  const isSelectedToday = selectedDateStr === todayStr;
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+/**
+ * Verifica se um atendimento que começa em `startTime` e dura `durationMinutes`
+ * pode ser agendado. Retorna o motivo do bloqueio, ou null se estiver disponível.
+ */
+export function checkSlotAvailability(
+  dateStr: string,
+  startTime: string,
+  durationMinutes: number,
+  ctx: AvailabilityContext
+): UnavailableReason | null {
+  const now = ctx.now ?? new Date();
+  const start = parseTimeToMinutes(startTime);
+  const end = start + durationMinutes;
 
-  // Morning candidates: 08:00 to 11:30 step 30
-  const morningStarts = [
-    '08:00', '08:30', '09:00', '09:30',
-    '10:00', '10:30', '11:00', '11:30'
-  ];
-
-  // Afternoon & Night candidates: 14:00 to 22:30 step 30
-  const afternoonNightStarts = [
-    '14:00', '14:30', '15:00', '15:30',
-    '16:00', '16:30', '17:00', '17:30',
-    '18:00', '18:30', '19:00', '19:30',
-    '20:00', '20:30', '21:00', '21:30',
-    '22:00', '22:30'
-  ];
-
-  // Active bookings for the selected date (excluding cancelled)
-  const activeBookingsForDate = existingBookings.filter(
-    b => b.date === selectedDateStr && b.status !== 'cancelled'
+  const shift = getShiftsForDate(dateStr).find(
+    (s) => start >= parseTimeToMinutes(s.start) && start < parseTimeToMinutes(s.end)
   );
+  if (!shift) return 'closed';
 
-  // Blocked slots for the date
-  const blockedForDate = blockedSlots.filter(
-    b => b.date === selectedDateStr
-  );
+  // O atendimento inteiro precisa caber no turno (ex.: 13:00 de seg–sáb não é permitido)
+  if (end > parseTimeToMinutes(shift.end)) return 'shift_limit';
 
-  function evaluateSlot(
-    startTimeStr: string,
-    maxShiftEndMinutes: number,
-    shiftLimitReason: 'lunch_conflict' | 'closing_conflict'
-  ): TimeSlot {
-    const slotStartMin = parseTimeToMinutes(startTimeStr);
-    const slotEndMin = slotStartMin + serviceDurationMinutes;
-
-    // 1. Check if slot would exceed the shift boundary
-    if (slotEndMin > maxShiftEndMinutes) {
-      return {
-        time: startTimeStr,
-        available: false,
-        disabledReason: shiftLimitReason,
-      };
-    }
-
-    // 2. Check if time has already passed today
-    if (isSelectedToday && slotStartMin <= currentMinutes) {
-      return {
-        time: startTimeStr,
-        available: false,
-        disabledReason: 'past',
-      };
-    }
-
-    // 3. Check for manual admin blocks that overlap
-    const hasAdminBlock = blockedForDate.some(blocked => {
-      const bMin = parseTimeToMinutes(blocked.time);
-      return slotStartMin < bMin + 30 && slotEndMin > bMin;
-    });
-
-    if (hasAdminBlock) {
-      return {
-        time: startTimeStr,
-        available: false,
-        disabledReason: 'blocked',
-      };
-    }
-
-    // 4. Check for overlap with existing bookings
-    const hasBookingConflict = activeBookingsForDate.some(booking => {
-      const bStartMin = parseTimeToMinutes(booking.time);
-      const bEndMin = bStartMin + (booking.serviceDuration || 30);
-      return slotStartMin < bEndMin && slotEndMin > bStartMin;
-    });
-
-    if (hasBookingConflict) {
-      return {
-        time: startTimeStr,
-        available: false,
-        disabledReason: 'booked',
-      };
-    }
-
-    return {
-      time: startTimeStr,
-      available: true,
-    };
+  if (dateStr === toDateString(now) && start <= now.getHours() * 60 + now.getMinutes()) {
+    return 'past';
   }
 
-  const morning = morningStarts.map(time =>
-    evaluateSlot(time, 12 * 60, 'lunch_conflict')
-  );
+  const isBlocked = ctx.blockedSlots.some((b) => {
+    if (b.date !== dateStr) return false;
+    const bStart = parseTimeToMinutes(b.time);
+    return start < bStart + SLOT_STEP_MINUTES && end > bStart;
+  });
+  if (isBlocked) return 'blocked';
 
-  const afternoonNight = afternoonNightStarts.map(time =>
-    evaluateSlot(time, 23 * 60, 'closing_conflict')
-  );
+  const isBooked = ctx.bookings.some((b) => {
+    if (b.date !== dateStr || b.status === 'cancelled') return false;
+    const bStart = parseTimeToMinutes(b.time);
+    const bEnd = bStart + (b.serviceDuration || 30);
+    return start < bEnd && end > bStart;
+  });
+  if (isBooked) return 'booked';
 
-  return { morning, afternoonNight };
+  return null;
+}
+
+function buildStartTimes(shift: Shift): string[] {
+  const times: string[] = [];
+  const end = parseTimeToMinutes(shift.end);
+  for (let m = parseTimeToMinutes(shift.start); m < end; m += SLOT_STEP_MINUTES) {
+    times.push(formatMinutesToTime(m));
+  }
+  return times;
+}
+
+/**
+ * Grade de horários de início para a data, agrupada por turno.
+ * Mostra o horário se ele comporta pelo menos o serviço mais curto;
+ * a checagem do serviço real acontece na etapa seguinte.
+ */
+export function generateAvailableTimeSlots(dateStr: string, ctx: AvailabilityContext): ShiftSlots[] {
+  return getShiftsForDate(dateStr).map((shift) => ({
+    shift,
+    slots: buildStartTimes(shift).map((time): TimeSlot => {
+      const reason = checkSlotAvailability(dateStr, time, MIN_SERVICE_DURATION, ctx);
+      return reason ? { time, available: false, disabledReason: reason } : { time, available: true };
+    }),
+  }));
 }
 
 export function formatDatePortuguese(dateStr: string): string {
   if (!dateStr) return '';
   const [year, month, day] = dateStr.split('-').map(Number);
   const date = new Date(year, month - 1, day);
-  
+
   const daysOfWeek = [
     'Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira',
     'Quinta-feira', 'Sexta-feira', 'Sábado'

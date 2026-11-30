@@ -19,6 +19,7 @@ import {
 import type { Booking, BlockedSlot } from '../types';
 import { BUSINESS_INFO } from '../constants/business';
 import { BARBERSHOP_SERVICES } from '../constants/services';
+import { ADMIN_START_TIMES } from '../constants/schedule';
 import { 
   loadBookings, 
   saveBooking,
@@ -58,7 +59,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   const [quickPhone, setQuickPhone] = useState('');
   const [quickServiceId, setQuickServiceId] = useState(BARBERSHOP_SERVICES[0].id);
   const [quickDate, setQuickDate] = useState('');
-  const [quickTime, setQuickTime] = useState('09:00');
+  const [quickTime, setQuickTime] = useState('10:00');
   const [quickErrors, setQuickErrors] = useState<{ name?: string; phone?: string }>({});
 
   // Notification toast
@@ -67,7 +68,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
 
   // Manual block tool state
   const [blockDate, setBlockDate] = useState('');
-  const [blockTime, setBlockTime] = useState('08:00');
+  const [blockTime, setBlockTime] = useState('10:00');
 
   const todayStr = useMemo(() => {
     const now = new Date();
@@ -433,7 +434,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                   Horário de Hoje
                 </span>
                 <span className="text-xs font-bold text-zinc-300">
-                  08h-12h • 14h-23h
+                  Seg–Sáb: 10h–13h • 14h–20h · Dom: 10h–14h
                 </span>
               </div>
             </div>
@@ -778,36 +779,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                         onChange={(e) => setQuickTime(e.target.value)}
                         className="w-full px-3 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-gold-500"
                       >
-                        <optgroup label="Manhã (08h às 12h)">
-                          <option value="08:00">08:00</option>
-                          <option value="08:30">08:30</option>
-                          <option value="09:00">09:00</option>
-                          <option value="09:30">09:30</option>
-                          <option value="10:00">10:00</option>
-                          <option value="10:30">10:30</option>
-                          <option value="11:00">11:00</option>
-                          <option value="11:30">11:30</option>
-                        </optgroup>
-                        <optgroup label="Tarde/Noite (14h às 23h)">
-                          <option value="14:00">14:00</option>
-                          <option value="14:30">14:30</option>
-                          <option value="15:00">15:00</option>
-                          <option value="15:30">15:30</option>
-                          <option value="16:00">16:00</option>
-                          <option value="16:30">16:30</option>
-                          <option value="17:00">17:00</option>
-                          <option value="17:30">17:30</option>
-                          <option value="18:00">18:00</option>
-                          <option value="18:30">18:30</option>
-                          <option value="19:00">19:00</option>
-                          <option value="19:30">19:30</option>
-                          <option value="20:00">20:00</option>
-                          <option value="20:30">20:30</option>
-                          <option value="21:00">21:00</option>
-                          <option value="21:30">21:30</option>
-                          <option value="22:00">22:00</option>
-                          <option value="22:30">22:30</option>
-                        </optgroup>
+{ADMIN_START_TIMES.map((t) => (
+  <option key={t} value={t}>{t}</option>
+))}
                       </select>
                     </div>
                   </div>
@@ -849,43 +823,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
 
                     <div>
                       <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-1.5">
-                        Horário (08:00 - 22:30)
+                        Horário (10:00 - 19:30)
                       </label>
                       <select
                         value={blockTime}
                         onChange={(e) => setBlockTime(e.target.value)}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-gold-500"
                       >
-                        <optgroup label="Turno Manhã">
-                          <option value="08:00">08:00</option>
-                          <option value="08:30">08:30</option>
-                          <option value="09:00">09:00</option>
-                          <option value="09:30">09:30</option>
-                          <option value="10:00">10:00</option>
-                          <option value="10:30">10:30</option>
-                          <option value="11:00">11:00</option>
-                          <option value="11:30">11:30</option>
-                        </optgroup>
-                        <optgroup label="Turno Tarde/Noite">
-                          <option value="14:00">14:00</option>
-                          <option value="14:30">14:30</option>
-                          <option value="15:00">15:00</option>
-                          <option value="15:30">15:30</option>
-                          <option value="16:00">16:00</option>
-                          <option value="16:30">16:30</option>
-                          <option value="17:00">17:00</option>
-                          <option value="17:30">17:30</option>
-                          <option value="18:00">18:00</option>
-                          <option value="18:30">18:30</option>
-                          <option value="19:00">19:00</option>
-                          <option value="19:30">19:30</option>
-                          <option value="20:00">20:00</option>
-                          <option value="20:30">20:30</option>
-                          <option value="21:00">21:00</option>
-                          <option value="21:30">21:30</option>
-                          <option value="22:00">22:00</option>
-                          <option value="22:30">22:30</option>
-                        </optgroup>
+{ADMIN_START_TIMES.map((t) => (
+  <option key={t} value={t}>{t}</option>
+))}
                       </select>
                     </div>
 

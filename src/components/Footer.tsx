@@ -1,21 +1,29 @@
 import React from 'react';
 import { MapPin, Clock, Phone } from 'lucide-react';
 import { BUSINESS_INFO } from '../constants/business';
+import { WEEKDAY_SHIFTS, SUNDAY_SHIFTS } from '../constants/schedule';
 import { InstagramIcon } from './icons/InstagramIcon';
 
-export const Footer: React.FC = () => {
+interface FooterProps {
+  onOpenAdmin: () => void;
+}
+
+export const Footer: React.FC<FooterProps> = ({ onOpenAdmin }) => {
+  const [morning, afternoon] = WEEKDAY_SHIFTS;
+  const [sunday] = SUNDAY_SHIFTS;
+
   return (
     <footer className="w-full bg-[#09090B] border-t border-zinc-900 pt-12 pb-24 lg:pb-12 text-zinc-400">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-12 pb-10 border-b border-zinc-900">
-          
+
           {/* Brand Col */}
           <div className="flex flex-col items-start">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-gold-500/80 p-0.5 bg-black shadow-gold-sm">
-                <img 
-                  src="/logo.jpg" 
-                  alt={BUSINESS_INFO.name} 
+                <img
+                  src="/logo.jpg"
+                  alt={BUSINESS_INFO.name}
                   className="w-full h-full object-cover rounded-full"
                 />
               </div>
@@ -40,22 +48,24 @@ export const Footer: React.FC = () => {
               Horário de Atendimento
             </h5>
             <div className="space-y-2 text-xs text-zinc-400">
-              <p className="font-semibold text-zinc-300">
-                Segunda a Segunda (7 dias por semana)
-              </p>
               <div className="bg-[#121215] p-3 rounded-xl border border-zinc-800/80 space-y-1">
+                <p className="font-semibold text-zinc-300 pb-1">Segunda a Sábado</p>
                 <p className="flex justify-between">
                   <span>Turno Manhã:</span>
-                  <span className="font-bold text-white">08:00 às 12:00</span>
+                  <span className="font-bold text-white">{morning.start} às {morning.end}</span>
                 </p>
                 <p className="flex justify-between text-amber-400/80">
                   <span>Intervalo de Almoço:</span>
-                  <span className="font-medium">12:00 às 14:00</span>
+                  <span className="font-medium">{morning.end} às {afternoon.start}</span>
                 </p>
                 <p className="flex justify-between">
                   <span>Turno Tarde/Noite:</span>
-                  <span className="font-bold text-white">14:00 às 23:00</span>
+                  <span className="font-bold text-white">{afternoon.start} às {afternoon.end}</span>
                 </p>
+              </div>
+              <div className="bg-[#121215] p-3 rounded-xl border border-zinc-800/80 flex justify-between">
+                <span className="font-semibold text-zinc-300">Domingo</span>
+                <span className="font-bold text-white">{sunday.start} às {sunday.end}</span>
               </div>
             </div>
           </div>
@@ -109,11 +119,22 @@ export const Footer: React.FC = () => {
           <p>
             © {new Date().getFullYear()} {BUSINESS_INFO.name}. Todos os direitos reservados.
           </p>
-          <p className="flex items-center gap-1 text-zinc-400">
-            <span>Desenvolvido com</span>
-            <span className="text-gold-400 font-bold">excelência</span>
-            <span>para alta performance</span>
-          </p>
+          <div className="flex items-center gap-4">
+            <p className="flex items-center gap-1 text-zinc-400">
+              <span>Desenvolvido com</span>
+              <span className="text-gold-400 font-bold">excelência</span>
+              <span>para alta performance</span>
+            </p>
+            {/* Acesso discreto ao painel do barbeiro */}
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="text-[10px] text-zinc-700 hover:text-zinc-500 transition-colors"
+              aria-label="Acesso restrito"
+            >
+              Acesso restrito
+            </button>
+          </div>
         </div>
 
       </div>

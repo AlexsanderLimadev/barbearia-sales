@@ -2,34 +2,37 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { StepIndicator } from './components/StepIndicator';
-import { ServiceSelector } from './components/ServiceSelector';
 import { DateTimeSelector } from './components/DateTimeSelector';
+import { ServiceSelector } from './components/ServiceSelector';
 import { CustomerForm } from './components/CustomerForm';
 import { BookingSummary } from './components/BookingSummary';
 import { SuccessModal } from './components/SuccessModal';
 import { AdminPanel } from './components/AdminPanel';
+import { ReviewSection } from './components/ReviewSection';
 import { Footer } from './components/Footer';
 
 import { BARBERSHOP_SERVICES } from './constants/services';
-import type { Service, Booking } from './types';
-import { getNextDays, generateAvailableTimeSlots } from './utils/date-time';
+import type { Service, Booking, UnavailableReason } from './types';
+import {
+  getNextDays,
+  generateAvailableTimeSlots,
+  checkSlotAvailability,
+  MIN_SERVICE_DURATION,
+} from './utils/date-time';
 import { loadBookings, saveBooking, loadBlockedSlots } from './utils/storage';
 import { cleanPhoneNumber } from './utils/mask';
 
 export function App() {
-  // Step state: 1 (Services), 2 (Date & Time), 3 (Customer Details)
+  // Etapa 1: Data e Horário · Etapa 2: Serviço · Etapa 3: Identificação
   const [currentStep, setCurrentStep] = useState<number>(1);
 
-  // Selections
-  const [selectedService, setSelectedService] = useState<Service | null>(
-    BARBERSHOP_SERVICES[2] // Default to popular "Cabelo + Barba" for convenience
-  );
-
+  // Selections (data e horário primeiro; o serviço é validado contra o horário)
   const availableDays = useMemo(() => getNextDays(14), []);
   const [selectedDate, setSelectedDate] = useState<string>(
     availableDays[0]?.dateString || ''
   );
   const [selectedTime, setSelectedTime] = useState<string>('');
+  const [selectedService, setSelectedService] = useState<Service | null>(null);
 
   // Customer Form state
   const [customerName, setCustomerName] = useState<string>('');
@@ -58,42 +61,49 @@ export function App() {
     return () => window.removeEventListener('sales-bookings-updated', handleStorageUpdate);
   }, []);
 
-  // Compute available slots based on selected service duration and existing bookings
-  const { morning: morningSlots, afternoonNight: afternoonNightSlots } = useMemo(() => {
-    const existingBookings = loadBookings();
-    const blockedSlots = loadBlockedSlots();
-    const duration = selectedService?.durationMinutes || 30;
+  // Agenda atual (agendamentos + bloqueios) — recalculada quando algo muda
+  const availability = useMemo(
+    () => ({ bookings: loadBookings(), blockedSlots: loadBlockedSlots() }),
+    [dataVersion]
+  );
 
-    return generateAvailableTimeSlots(
-      selectedDate,
-      duration,
-      existingBookings,
-      blockedSlots
-    );
-  }, [selectedDate, selectedService, dataVersion]);
+  // Grade de horários de início, agrupada por turno
+  const shiftSlots = useMemo(
+    () => generateAvailableTimeSlots(selectedDate, availability),
+    [selectedDate, availability]
+  );
 
-  // If currently selected time became invalid on date/service change, clear it
+  // Motivo pelo qual um serviço não cabe no horário escolhido (null = disponível)
+  const getServiceUnavailableReason = (service: Service): UnavailableReason | null =>
+    selectedDate && selectedTime
+      ? checkSlotAvailability(selectedDate, selectedTime, service.durationMinutes, availability)
+      : null;
+
+  // Se o horário escolhido deixou de estar disponível, limpa a seleção
   useEffect(() => {
-    if (selectedTime) {
-      const allSlots = [...morningSlots, ...afternoonNightSlots];
-      const current = allSlots.find((s) => s.time === selectedTime);
-      if (!current || !current.available) {
-        setSelectedTime('');
-      }
+    if (
+      selectedDate &&
+      selectedTime &&
+      checkSlotAvailability(selectedDate, selectedTime, MIN_SERVICE_DURATION, availability)
+    ) {
+      setSelectedTime('');
     }
-  }, [selectedDate, selectedService, morningSlots, afternoonNightSlots, selectedTime]);
+  }, [selectedDate, selectedTime, availability]);
+
+  // Se o serviço escolhido deixou de caber no horário, limpa a seleção
+  useEffect(() => {
+    if (
+      selectedService &&
+      selectedDate &&
+      selectedTime &&
+      checkSlotAvailability(selectedDate, selectedTime, selectedService.durationMinutes, availability)
+    ) {
+      setSelectedService(null);
+    }
+  }, [selectedDate, selectedTime, selectedService, availability]);
 
   const scrollToBooking = () => {
     bookingSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const handleSelectService = (service: Service) => {
-    setSelectedService(service);
-    // Smooth transition to next step after brief tactile feedback
-    setTimeout(() => {
-      setCurrentStep(2);
-      scrollToBooking();
-    }, 200);
   };
 
   const handleSelectDate = (dateStr: string) => {
@@ -103,6 +113,16 @@ export function App() {
 
   const handleSelectTime = (timeStr: string) => {
     setSelectedTime(timeStr);
+  };
+
+  const handleSelectService = (service: Service) => {
+    if (getServiceUnavailableReason(service)) return;
+    setSelectedService(service);
+    // Smooth transition to identification after brief tactile feedback
+    setTimeout(() => {
+      setCurrentStep(3);
+      scrollToBooking();
+    }, 200);
   };
 
   const validateForm = (): boolean => {
@@ -120,16 +140,26 @@ export function App() {
 
   const handleNextStep = () => {
     if (currentStep === 1) {
-      if (!selectedService) return;
+      if (!selectedDate || !selectedTime) return;
       setCurrentStep(2);
       scrollToBooking();
     } else if (currentStep === 2) {
-      if (!selectedService || !selectedDate || !selectedTime) return;
+      if (!selectedService || getServiceUnavailableReason(selectedService)) return;
       setCurrentStep(3);
       scrollToBooking();
     } else if (currentStep === 3) {
       if (!validateForm()) return;
-      if (!selectedService) return;
+      if (!selectedService || !selectedDate || !selectedTime) return;
+
+      // Revalida com os dados mais recentes: outro cliente pode ter agendado nesse meio tempo
+      const freshAvailability = { bookings: loadBookings(), blockedSlots: loadBlockedSlots() };
+      if (checkSlotAvailability(selectedDate, selectedTime, selectedService.durationMinutes, freshAvailability)) {
+        window.alert('Esse horário acabou de ser ocupado. Escolha outro, por favor.');
+        setSelectedTime('');
+        setCurrentStep(1);
+        scrollToBooking();
+        return;
+      }
 
       setIsSubmitting(true);
 
@@ -168,6 +198,7 @@ export function App() {
     setConfirmedBooking(null);
     setCurrentStep(1);
     setSelectedTime('');
+    setSelectedService(null);
     setCustomerName('');
     setCustomerPhone('');
     setCustomerNotes('');
@@ -177,16 +208,23 @@ export function App() {
 
   const canNavigateToStep = (targetStep: number): boolean => {
     if (targetStep === 1) return true;
-    if (targetStep === 2) return Boolean(selectedService);
-    if (targetStep === 3) return Boolean(selectedService && selectedDate && selectedTime);
+    if (targetStep === 2) return Boolean(selectedDate && selectedTime);
+    if (targetStep === 3) {
+      return Boolean(
+        selectedDate &&
+        selectedTime &&
+        selectedService &&
+        !getServiceUnavailableReason(selectedService)
+      );
+    }
     return false;
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#09090B] text-zinc-100 selection:bg-gold-500/30 selection:text-gold-200">
-      
+
       {/* 1. Header */}
-      <Header onOpenAdmin={() => setIsAdminOpen(true)} />
+      <Header />
 
       {/* 2. Hero Compacto com status de funcionamento em tempo real */}
       <Hero onScrollToBooking={scrollToBooking} />
@@ -194,7 +232,7 @@ export function App() {
       {/* 3. Main Booking Section */}
       <main ref={bookingSectionRef} id="agendamento" className="flex-1 py-10 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          
+
           {/* Step Navigation Progress */}
           <StepIndicator
             currentStep={currentStep}
@@ -207,30 +245,30 @@ export function App() {
 
           {/* Main 2-column layout: Form/Selection on Left, Summary on Right */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-            
+
             {/* Left Content Area (Steps 1, 2, 3) */}
             <div className="lg:col-span-8">
-              
-              {/* Etapa 1 — Seleção de Serviços */}
-              {currentStep === 1 && (
-                <ServiceSelector
-                  services={BARBERSHOP_SERVICES}
-                  selectedService={selectedService}
-                  onSelectService={handleSelectService}
-                />
-              )}
 
-              {/* Etapa 2 — Seleção de Data e Horário (Segunda a Segunda) */}
-              {currentStep === 2 && selectedService && (
+              {/* Etapa 1 — Data e Horário */}
+              {currentStep === 1 && (
                 <DateTimeSelector
                   days={availableDays}
                   selectedDate={selectedDate}
                   onSelectDate={handleSelectDate}
                   selectedTime={selectedTime}
                   onSelectTime={handleSelectTime}
-                  morningSlots={morningSlots}
-                  afternoonNightSlots={afternoonNightSlots}
+                  shiftSlots={shiftSlots}
+                />
+              )}
+
+              {/* Etapa 2 — Seleção de Serviço (validado contra o horário) */}
+              {currentStep === 2 && selectedTime && (
+                <ServiceSelector
+                  services={BARBERSHOP_SERVICES}
                   selectedService={selectedService}
+                  onSelectService={handleSelectService}
+                  selectedTime={selectedTime}
+                  getUnavailableReason={getServiceUnavailableReason}
                 />
               )}
 
@@ -267,10 +305,13 @@ export function App() {
         </div>
       </main>
 
-      {/* 4. Footer */}
-      <Footer />
+      {/* 4. Avaliação no Google (pós-atendimento) */}
+      <ReviewSection />
 
-      {/* 5. Success Modal after Booking */}
+      {/* 5. Footer */}
+      <Footer onOpenAdmin={() => setIsAdminOpen(true)} />
+
+      {/* 6. Success Modal after Booking */}
       {confirmedBooking && (
         <SuccessModal
           booking={confirmedBooking}
@@ -278,7 +319,7 @@ export function App() {
         />
       )}
 
-      {/* 6. Admin Panel Modal */}
+      {/* 7. Admin Panel Modal */}
       <AdminPanel
         isOpen={isAdminOpen}
         onClose={() => setIsAdminOpen(false)}
