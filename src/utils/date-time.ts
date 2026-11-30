@@ -2,10 +2,9 @@ import type {
   DayOption,
   OperationalStatus,
   TimeSlot,
-  Booking,
-  BlockedSlot,
   UnavailableReason,
   ShiftSlots,
+  BookingStatus,
 } from '../types';
 import { BARBERSHOP_SERVICES } from '../constants/services';
 import {
@@ -18,9 +17,10 @@ import {
 /** Menor duração entre os serviços: usada para listar horários antes de escolher o serviço */
 export const MIN_SERVICE_DURATION = Math.min(...BARBERSHOP_SERVICES.map((s) => s.durationMinutes));
 
+/** Só o necessário para checar conflitos: nenhum dado pessoal */
 export interface AvailabilityContext {
-  bookings: Booking[];
-  blockedSlots: BlockedSlot[];
+  bookings: { date: string; time: string; serviceDuration: number; status: BookingStatus }[];
+  blockedSlots: { date: string; time: string }[];
   now?: Date;
 }
 

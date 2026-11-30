@@ -20,15 +20,15 @@ import type { Booking, BlockedSlot } from '../types';
 import { BUSINESS_INFO } from '../constants/business';
 import { BARBERSHOP_SERVICES } from '../constants/services';
 import { ADMIN_START_TIMES } from '../constants/schedule';
-import { 
-  loadBookings, 
-  saveBooking,
-  updateBookingStatus, 
-  deleteBooking, 
-  loadBlockedSlots, 
-  toggleBlockSlot, 
-  getAdminPin
-} from '../utils/storage';
+import {
+  adminListBookings,
+  adminListBlocks,
+  adminCreateBooking,
+  adminSetStatus,
+  adminDeleteBooking,
+  adminToggleBlock,
+} from '../services/agenda';
+import type { NewBookingInput } from '../services/agenda';
 import { formatCurrency, cleanPhoneNumber, formatPhoneNumber } from '../utils/mask';
 
 interface AdminPanelProps {
@@ -39,6 +39,7 @@ interface AdminPanelProps {
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataChanged }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [adminPin, setAdminPin] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
@@ -95,10 +96,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     }
   }, [isOpen, todayStr, blockDate, quickDate]);
 
-  const refreshData = () => {
-    setBookings(loadBookings());
-    setBlockedSlots(loadBlockedSlots());
-    onDataChanged();
+  const refreshData = async (pin: string = adminPin) => {
+    if (!pin) return;
+    try {
+      const [b, s] = await Promise.all([adminListBookings(pin), adminListBlocks(pin)]);
+      setBookings(b);
+      setBlockedSlots(s);
+      onDataChanged();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao carregar a agenda.');
+    }
   };
 
   const showToast = (msg: string) => {
@@ -129,14 +136,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     setPinError('');
   };
 
-  const verifyPin = (candidatePin: string) => {
-    const correctPin = getAdminPin();
-    if (candidatePin === correctPin) {
+  const verifyPin = async (candidatePin: string) => {
+    try {
+      const [b, s] = await Promise.all([adminListBookings(candidatePin), adminListBlocks(candidatePin)]);
+      setAdminPin(candidatePin);
+      setBookings(b);
+      setBlockedSlots(s);
       setIsAuthenticated(true);
       setPinError('');
       setPinInput('');
-    } else {
-      setPinError('PIN de acesso incorreto.');
+      onDataChanged();
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'PIN de acesso incorreto.');
       setShakeKey((k) => k + 1);
       setTimeout(() => {
         setPinInput('');
@@ -144,24 +155,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     }
   };
 
-  const handleCancelAndDeleteBooking = (bookingId: string, customerName: string) => {
+  const handleCancelAndDeleteBooking = async (bookingId: string, customerName: string) => {
     if (window.confirm(`Tem certeza que deseja cancelar o agendamento de ${customerName}? O horário será liberado na agenda imediatamente.`)) {
-      deleteBooking(bookingId);
-      refreshData();
-      showToast('Agendamento cancelado com sucesso e horário liberado!');
+      try {
+        await adminDeleteBooking(adminPin, bookingId);
+        await refreshData();
+        showToast('Agendamento cancelado com sucesso e horário liberado!');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Não foi possível cancelar.');
+      }
     }
   };
 
-  const handleMarkCompleted = (bookingId: string) => {
-    updateBookingStatus(bookingId, 'completed');
-    refreshData();
-    showToast('Atendimento marcado como concluído!');
+  const handleMarkCompleted = async (bookingId: string) => {
+    try {
+      await adminSetStatus(adminPin, bookingId, 'completed');
+      await refreshData();
+      showToast('Atendimento marcado como concluído!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível atualizar.');
+    }
   };
 
-  const handleToggleBlock = (date: string, time: string) => {
-    const isNowBlocked = toggleBlockSlot(date, time);
-    refreshData();
-    showToast(isNowBlocked ? `Horário ${time} bloqueado com sucesso!` : `Horário ${time} desbloqueado e liberado!`);
+  const handleToggleBlock = async (date: string, time: string) => {
+    try {
+      const isNowBlocked = await adminToggleBlock(adminPin, date, time);
+      await refreshData();
+      showToast(isNowBlocked ? `Horário ${time} bloqueado com sucesso!` : `Horário ${time} desbloqueado e liberado!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível bloquear o horário.');
+    }
   };
 
   const handleCopyPhone = (phone: string, id: string) => {
@@ -171,7 +194,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  const handleQuickAddBooking = (e: React.FormEvent) => {
+  const handleQuickAddBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: { name?: string; phone?: string } = {};
     if (!quickName.trim()) errors.name = 'Informe o nome do cliente';
@@ -183,8 +206,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
 
     const selectedService = BARBERSHOP_SERVICES.find((s) => s.id === quickServiceId) || BARBERSHOP_SERVICES[0];
 
-    const newBooking: Booking = {
-      id: `manual-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    const input: NewBookingInput = {
       customerName: quickName.trim(),
       customerPhone: quickPhone.trim(),
       serviceId: selectedService.id,
@@ -193,17 +215,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
       serviceDuration: selectedService.durationMinutes,
       date: quickDate,
       time: quickTime,
-      status: 'confirmed',
-      createdAt: new Date().toISOString(),
       notes: 'Agendado manualmente pelo barbeiro',
     };
 
-    saveBooking(newBooking);
-    refreshData();
-    setQuickName('');
-    setQuickPhone('');
-    setActiveTab('bookings');
-    showToast(`Agendamento de ${newBooking.customerName} registrado com sucesso!`);
+    try {
+      await adminCreateBooking(adminPin, input);
+      await refreshData();
+      setQuickName('');
+      setQuickPhone('');
+      setActiveTab('bookings');
+      showToast(`Agendamento de ${input.customerName} registrado com sucesso!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível registrar o agendamento.');
+    }
   };
 
   // Metrics
@@ -288,7 +312,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
               <button
                 type="button"
                 onClick={() => {
-                  setIsAuthenticated(false);
+                  setIsAuthenticated(false); setAdminPin('');
                   setPinInput('');
                   showToast('Sessão encerrada com segurança');
                 }}
@@ -894,7 +918,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
           <span>Sales Hair Style Management</span>
           <button
             onClick={() => {
-              setIsAuthenticated(false);
+              setIsAuthenticated(false); setAdminPin('');
               onClose();
             }}
             className="text-zinc-400 hover:text-white transition-colors"

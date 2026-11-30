@@ -19,20 +19,24 @@ import {
   checkSlotAvailability,
   MIN_SERVICE_DURATION,
 } from './utils/date-time';
-import { loadBookings, saveBooking, loadBlockedSlots } from './utils/storage';
 import { cleanPhoneNumber } from './utils/mask';
+import { fetchDayOccupancy, createBooking, AgendaError, type DayOccupancyItem } from './services/agenda';
+
+const REFRESH_INTERVAL_MS = 60_000;
 
 export function App() {
   // Etapa 1: Data e Horário · Etapa 2: Serviço · Etapa 3: Identificação
   const [currentStep, setCurrentStep] = useState<number>(1);
 
-  // Selections (data e horário primeiro; o serviço é validado contra o horário)
   const availableDays = useMemo(() => getNextDays(14), []);
-  const [selectedDate, setSelectedDate] = useState<string>(
-    availableDays[0]?.dateString || ''
-  );
+  const [selectedDate, setSelectedDate] = useState<string>(availableDays[0]?.dateString || '');
   const [selectedTime, setSelectedTime] = useState<string>('');
   const [selectedService, setSelectedService] = useState<Service | null>(null);
+
+  // Ocupação do dia vinda do banco (sem dados pessoais)
+  const [occupancy, setOccupancy] = useState<DayOccupancyItem[]>([]);
+  const [agendaError, setAgendaError] = useState<string>('');
+  const [refreshKey, setRefreshKey] = useState<number>(0);
 
   // Customer Form state
   const [customerName, setCustomerName] = useState<string>('');
@@ -40,40 +44,57 @@ export function App() {
   const [customerNotes, setCustomerNotes] = useState<string>('');
   const [formErrors, setFormErrors] = useState<{ name?: string; phone?: string }>({});
 
-  // Submitting & Feedback
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
-
-  // Admin Modal
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(false);
-
-  // Reactive DB state triggers
-  const [dataVersion, setDataVersion] = useState<number>(0);
 
   const bookingSectionRef = useRef<HTMLDivElement>(null);
 
-  // Listen to bookings or blocks changes
+  // Carrega a ocupação do dia selecionado e atualiza periodicamente
   useEffect(() => {
-    const handleStorageUpdate = () => {
-      setDataVersion((v) => v + 1);
-    };
-    window.addEventListener('sales-bookings-updated', handleStorageUpdate);
-    return () => window.removeEventListener('sales-bookings-updated', handleStorageUpdate);
-  }, []);
+    if (!selectedDate) return;
+    let cancelled = false;
 
-  // Agenda atual (agendamentos + bloqueios) — recalculada quando algo muda
+    const load = async () => {
+      try {
+        const data = await fetchDayOccupancy(selectedDate);
+        if (!cancelled) {
+          setOccupancy(data);
+          setAgendaError('');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setAgendaError(err instanceof AgendaError ? err.message : 'Não foi possível carregar a agenda.');
+        }
+      }
+    };
+
+    load();
+    const interval = setInterval(load, REFRESH_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [selectedDate, refreshKey]);
+
+  // Converte a ocupação no formato usado pelas regras de disponibilidade
   const availability = useMemo(
-    () => ({ bookings: loadBookings(), blockedSlots: loadBlockedSlots() }),
-    [dataVersion]
+    () => ({
+      bookings: occupancy
+        .filter((o) => o.kind === 'booking')
+        .map((o) => ({ date: selectedDate, time: o.time, serviceDuration: o.duration, status: 'confirmed' as const })),
+      blockedSlots: occupancy
+        .filter((o) => o.kind === 'block')
+        .map((o) => ({ date: selectedDate, time: o.time })),
+    }),
+    [occupancy, selectedDate]
   );
 
-  // Grade de horários de início, agrupada por turno
   const shiftSlots = useMemo(
     () => generateAvailableTimeSlots(selectedDate, availability),
     [selectedDate, availability]
   );
 
-  // Motivo pelo qual um serviço não cabe no horário escolhido (null = disponível)
   const getServiceUnavailableReason = (service: Service): UnavailableReason | null =>
     selectedDate && selectedTime
       ? checkSlotAvailability(selectedDate, selectedTime, service.durationMinutes, availability)
@@ -108,7 +129,7 @@ export function App() {
 
   const handleSelectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
-    setSelectedTime(''); // Reset time selection on date switch
+    setSelectedTime('');
   };
 
   const handleSelectTime = (timeStr: string) => {
@@ -118,7 +139,6 @@ export function App() {
   const handleSelectService = (service: Service) => {
     if (getServiceUnavailableReason(service)) return;
     setSelectedService(service);
-    // Smooth transition to identification after brief tactile feedback
     setTimeout(() => {
       setCurrentStep(3);
       scrollToBooking();
@@ -138,7 +158,7 @@ export function App() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleNextStep = () => {
+  const handleNextStep = async () => {
     if (currentStep === 1) {
       if (!selectedDate || !selectedTime) return;
       setCurrentStep(2);
@@ -151,39 +171,46 @@ export function App() {
       if (!validateForm()) return;
       if (!selectedService || !selectedDate || !selectedTime) return;
 
-      // Revalida com os dados mais recentes: outro cliente pode ter agendado nesse meio tempo
-      const freshAvailability = { bookings: loadBookings(), blockedSlots: loadBlockedSlots() };
-      if (checkSlotAvailability(selectedDate, selectedTime, selectedService.durationMinutes, freshAvailability)) {
-        window.alert('Esse horário acabou de ser ocupado. Escolha outro, por favor.');
-        setSelectedTime('');
-        setCurrentStep(1);
-        scrollToBooking();
-        return;
-      }
-
       setIsSubmitting(true);
+      try {
+        await createBooking({
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          serviceId: selectedService.id,
+          serviceName: selectedService.name,
+          servicePrice: selectedService.price,
+          serviceDuration: selectedService.durationMinutes,
+          date: selectedDate,
+          time: selectedTime,
+          notes: customerNotes.trim() || undefined,
+        });
 
-      const newBooking: Booking = {
-        id: `book-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        serviceId: selectedService.id,
-        serviceName: selectedService.name,
-        servicePrice: selectedService.price,
-        serviceDuration: selectedService.durationMinutes,
-        date: selectedDate,
-        time: selectedTime,
-        status: 'confirmed',
-        createdAt: new Date().toISOString(),
-        notes: customerNotes.trim() || undefined,
-      };
-
-      // Save to local reactive storage
-      setTimeout(() => {
-        saveBooking(newBooking);
+        setConfirmedBooking({
+          id: 'confirmed',
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          serviceId: selectedService.id,
+          serviceName: selectedService.name,
+          servicePrice: selectedService.price,
+          serviceDuration: selectedService.durationMinutes,
+          date: selectedDate,
+          time: selectedTime,
+          status: 'confirmed',
+          createdAt: new Date().toISOString(),
+          notes: customerNotes.trim() || undefined,
+        });
+        setRefreshKey((k) => k + 1);
+      } catch (err) {
+        // Horário ocupado ou bloqueado por outro cliente: volta para escolher outro
+        window.alert(err instanceof AgendaError ? err.message : 'Não foi possível confirmar o agendamento. Tente novamente.');
+        setSelectedTime('');
+        setSelectedService(null);
+        setCurrentStep(1);
+        setRefreshKey((k) => k + 1);
+        scrollToBooking();
+      } finally {
         setIsSubmitting(false);
-        setConfirmedBooking(newBooking);
-      }, 400);
+      }
     }
   };
 
@@ -223,17 +250,13 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#09090B] text-zinc-100 selection:bg-gold-500/30 selection:text-gold-200">
 
-      {/* 1. Header */}
       <Header />
 
-      {/* 2. Hero Compacto com status de funcionamento em tempo real */}
       <Hero onScrollToBooking={scrollToBooking} />
 
-      {/* 3. Main Booking Section */}
       <main ref={bookingSectionRef} id="agendamento" className="flex-1 py-10 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
 
-          {/* Step Navigation Progress */}
           <StepIndicator
             currentStep={currentStep}
             onStepClick={(step) => {
@@ -243,13 +266,16 @@ export function App() {
             canNavigateToStep={canNavigateToStep}
           />
 
-          {/* Main 2-column layout: Form/Selection on Left, Summary on Right */}
+          {agendaError && (
+            <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+              {agendaError}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
 
-            {/* Left Content Area (Steps 1, 2, 3) */}
             <div className="lg:col-span-8">
 
-              {/* Etapa 1 — Data e Horário */}
               {currentStep === 1 && (
                 <DateTimeSelector
                   days={availableDays}
@@ -261,7 +287,6 @@ export function App() {
                 />
               )}
 
-              {/* Etapa 2 — Seleção de Serviço (validado contra o horário) */}
               {currentStep === 2 && selectedTime && (
                 <ServiceSelector
                   services={BARBERSHOP_SERVICES}
@@ -272,7 +297,6 @@ export function App() {
                 />
               )}
 
-              {/* Etapa 3 — Identificação e Confirmação */}
               {currentStep === 3 && (
                 <CustomerForm
                   name={customerName}
@@ -287,7 +311,6 @@ export function App() {
 
             </div>
 
-            {/* Right Summary Sidebar (Desktop & Sticky) */}
             <div className="lg:col-span-4">
               <BookingSummary
                 currentStep={currentStep}
@@ -305,13 +328,10 @@ export function App() {
         </div>
       </main>
 
-      {/* 4. Avaliação no Google (pós-atendimento) */}
       <ReviewSection />
 
-      {/* 5. Footer */}
       <Footer onOpenAdmin={() => setIsAdminOpen(true)} />
 
-      {/* 6. Success Modal after Booking */}
       {confirmedBooking && (
         <SuccessModal
           booking={confirmedBooking}
@@ -319,11 +339,10 @@ export function App() {
         />
       )}
 
-      {/* 7. Admin Panel Modal */}
       <AdminPanel
         isOpen={isAdminOpen}
         onClose={() => setIsAdminOpen(false)}
-        onDataChanged={() => setDataVersion((v) => v + 1)}
+        onDataChanged={() => setRefreshKey((k) => k + 1)}
       />
 
     </div>

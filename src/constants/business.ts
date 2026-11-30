@@ -12,7 +12,4 @@ export const BUSINESS_INFO = {
 
   // Horários de Atendimento (ver constants/schedule.ts para a regra de cálculo)
   scheduleText: 'Seg a Sáb: 10h às 13h e 14h às 20h · Dom: 10h às 14h',
-
-  // PIN Fixo e Seguro para acesso exclusivo do Barbeiro
-  adminPin: '8844',
 };
