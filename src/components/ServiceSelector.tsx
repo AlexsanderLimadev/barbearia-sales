@@ -5,8 +5,8 @@ import { formatCurrency } from '../utils/mask';
 
 interface ServiceSelectorProps {
   services: Service[];
-  selectedService: Service | null;
-  onSelectService: (service: Service) => void;
+  selectedServices: Service[];
+  onToggleService: (service: Service) => void;
   selectedTime: string;
   getUnavailableReason: (service: Service) => UnavailableReason | null;
 }
@@ -21,8 +21,8 @@ const UNAVAILABLE_MESSAGE: Record<UnavailableReason, string> = {
 
 export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
   services,
-  selectedService,
-  onSelectService,
+  selectedServices,
+  onToggleService,
   selectedTime,
   getUnavailableReason,
 }) => {
@@ -59,16 +59,16 @@ export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
     <div className="w-full">
       <div className="mb-4">
         <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-          2. Escolha o Serviço
+          2. Escolha os Serviços
         </h2>
         <p className="text-sm text-zinc-400 mt-1">
-          Horário escolhido: <strong className="text-gold-400 font-semibold">{selectedTime}</strong>. Serviços que não cabem até o fim do turno ficam indisponíveis.
+          Horário escolhido: <strong className="text-gold-400 font-semibold">{selectedTime}</strong>. Você pode marcar mais de um serviço. Os que não cabem até o fim do turno ficam indisponíveis.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
         {services.map((service) => {
-          const isSelected = selectedService?.id === service.id;
+          const isSelected = selectedServices.some((s) => s.id === service.id);
           const reason = getUnavailableReason(service);
           const isDisabled = Boolean(reason);
 
@@ -76,7 +76,7 @@ export const ServiceSelector: React.FC<ServiceSelectorProps> = ({
             <div
               key={service.id}
               onClick={() => {
-                if (!isDisabled) onSelectService(service);
+                if (!isDisabled) onToggleService(service);
               }}
               aria-disabled={isDisabled}
               className={`relative rounded-2xl p-4 sm:p-5 transition-all duration-200 select-none text-left flex flex-col justify-between border ${

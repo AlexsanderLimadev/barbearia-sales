@@ -31,7 +31,7 @@ export function App() {
   const availableDays = useMemo(() => getNextDays(14), []);
   const [selectedDate, setSelectedDate] = useState<string>(availableDays[0]?.dateString || '');
   const [selectedTime, setSelectedTime] = useState<string>('');
-  const [selectedService, setSelectedService] = useState<Service | null>(null);
+  const [selectedServices, setSelectedServices] = useState<Service[]>([]);
 
   // Ocupação do dia vinda do banco (sem dados pessoais)
   const [occupancy, setOccupancy] = useState<DayOccupancyItem[]>([]);
@@ -95,10 +95,25 @@ export function App() {
     [selectedDate, availability]
   );
 
-  const getServiceUnavailableReason = (service: Service): UnavailableReason | null =>
-    selectedDate && selectedTime
-      ? checkSlotAvailability(selectedDate, selectedTime, service.durationMinutes, availability)
-      : null;
+  // Serviço combinado: soma preço e duração de todos os escolhidos (salvo como um único agendamento)
+  const combinedService = useMemo<Service | null>(() => {
+    if (selectedServices.length === 0) return null;
+    return {
+      id: selectedServices.map((s) => s.id).join('+'),
+      name: selectedServices.map((s) => s.name).join(' + '),
+      price: selectedServices.reduce((sum, s) => sum + s.price, 0),
+      durationMinutes: selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0),
+      iconName: selectedServices[0].iconName,
+    };
+  }, [selectedServices]);
+
+  // Motivo de indisponibilidade de um serviço, considerando o que já está escolhido
+  const getServiceUnavailableReason = (service: Service): UnavailableReason | null => {
+    if (!selectedDate || !selectedTime) return null;
+    if (selectedServices.some((s) => s.id === service.id)) return null; // já escolhido: pode desmarcar
+    const totalDuration = (combinedService?.durationMinutes ?? 0) + service.durationMinutes;
+    return checkSlotAvailability(selectedDate, selectedTime, totalDuration, availability);
+  };
 
   // Se o horário escolhido deixou de estar disponível, limpa a seleção
   useEffect(() => {
@@ -111,17 +126,17 @@ export function App() {
     }
   }, [selectedDate, selectedTime, availability]);
 
-  // Se o serviço escolhido deixou de caber no horário, limpa a seleção
+  // Se a combinação de serviços deixou de caber no horário, limpa a seleção
   useEffect(() => {
     if (
-      selectedService &&
+      combinedService &&
       selectedDate &&
       selectedTime &&
-      checkSlotAvailability(selectedDate, selectedTime, selectedService.durationMinutes, availability)
+      checkSlotAvailability(selectedDate, selectedTime, combinedService.durationMinutes, availability)
     ) {
-      setSelectedService(null);
+      setSelectedServices([]);
     }
-  }, [selectedDate, selectedTime, selectedService, availability]);
+  }, [selectedDate, selectedTime, combinedService, availability]);
 
   const scrollToBooking = () => {
     bookingSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -136,13 +151,15 @@ export function App() {
     setSelectedTime(timeStr);
   };
 
-  const handleSelectService = (service: Service) => {
+  // Marca ou desmarca um serviço; não avança sozinho, o cliente clica em Continuar
+  const handleToggleService = (service: Service) => {
+    const alreadySelected = selectedServices.some((s) => s.id === service.id);
+    if (alreadySelected) {
+      setSelectedServices((prev) => prev.filter((s) => s.id !== service.id));
+      return;
+    }
     if (getServiceUnavailableReason(service)) return;
-    setSelectedService(service);
-    setTimeout(() => {
-      setCurrentStep(3);
-      scrollToBooking();
-    }, 200);
+    setSelectedServices((prev) => [...prev, service]);
   };
 
   const validateForm = (): boolean => {
@@ -164,12 +181,13 @@ export function App() {
       setCurrentStep(2);
       scrollToBooking();
     } else if (currentStep === 2) {
-      if (!selectedService || getServiceUnavailableReason(selectedService)) return;
+      if (!combinedService) return;
       setCurrentStep(3);
       scrollToBooking();
     } else if (currentStep === 3) {
       if (!validateForm()) return;
-      if (!selectedService || !selectedDate || !selectedTime) return;
+      if (!combinedService || !selectedDate || !selectedTime) return;
+      const selectedService = combinedService;
 
       setIsSubmitting(true);
       try {
@@ -204,7 +222,7 @@ export function App() {
         // Horário ocupado ou bloqueado por outro cliente: volta para escolher outro
         window.alert(err instanceof AgendaError ? err.message : 'Não foi possível confirmar o agendamento. Tente novamente.');
         setSelectedTime('');
-        setSelectedService(null);
+        setSelectedServices([]);
         setCurrentStep(1);
         setRefreshKey((k) => k + 1);
         scrollToBooking();
@@ -225,7 +243,7 @@ export function App() {
     setConfirmedBooking(null);
     setCurrentStep(1);
     setSelectedTime('');
-    setSelectedService(null);
+    setSelectedServices([]);
     setCustomerName('');
     setCustomerPhone('');
     setCustomerNotes('');
@@ -237,12 +255,7 @@ export function App() {
     if (targetStep === 1) return true;
     if (targetStep === 2) return Boolean(selectedDate && selectedTime);
     if (targetStep === 3) {
-      return Boolean(
-        selectedDate &&
-        selectedTime &&
-        selectedService &&
-        !getServiceUnavailableReason(selectedService)
-      );
+      return Boolean(selectedDate && selectedTime && combinedService);
     }
     return false;
   };
@@ -290,8 +303,8 @@ export function App() {
               {currentStep === 2 && selectedTime && (
                 <ServiceSelector
                   services={BARBERSHOP_SERVICES}
-                  selectedService={selectedService}
-                  onSelectService={handleSelectService}
+                  selectedServices={selectedServices}
+                  onToggleService={handleToggleService}
                   selectedTime={selectedTime}
                   getUnavailableReason={getServiceUnavailableReason}
                 />
@@ -314,7 +327,7 @@ export function App() {
             <div className="lg:col-span-4">
               <BookingSummary
                 currentStep={currentStep}
-                service={selectedService}
+                service={combinedService}
                 dateStr={selectedDate}
                 timeStr={selectedTime}
                 onNextStep={handleNextStep}
