@@ -71,6 +71,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   const [blockDate, setBlockDate] = useState('');
   const [blockTime, setBlockTime] = useState('10:00');
 
+  // Resumo por período (semana, mês ou ano)
+  const [summaryPeriod, setSummaryPeriod] = useState<'week' | 'month' | 'year'>('week');
+
   const todayStr = useMemo(() => {
     const now = new Date();
     const y = now.getFullYear();
@@ -242,6 +245,52 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   const todayRevenue = useMemo(() => {
     return todayBookings.reduce((sum, b) => sum + (b.servicePrice || 0), 0);
   }, [todayBookings]);
+
+  // Período do resumo: semana (seg–dom), mês ou ano corrente
+  const periodRange = useMemo(() => {
+    const now = new Date();
+    const toStr = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    if (summaryPeriod === 'week') {
+      const day = now.getDay(); // 0 = domingo
+      const start = new Date(now);
+      start.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+      const end = new Date(start);
+      end.setDate(start.getDate() + 6);
+      return { start: toStr(start), end: toStr(end), label: 'Esta semana' };
+    }
+    if (summaryPeriod === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      return { start: toStr(start), end: toStr(end), label: 'Este mês' };
+    }
+    return { start: `${now.getFullYear()}-01-01`, end: `${now.getFullYear()}-12-31`, label: 'Este ano' };
+  }, [summaryPeriod, todayStr]);
+
+  // Somas do período: faturado = atendimentos concluídos; a receber = confirmados ainda não concluídos
+  const periodSummary = useMemo(() => {
+    const inPeriod = bookings.filter(
+      (b) => b.status !== 'cancelled' && b.date >= periodRange.start && b.date <= periodRange.end
+    );
+    const completed = inPeriod.filter((b) => b.status === 'completed');
+    const byService = new Map<string, { name: string; count: number; total: number }>();
+    completed.forEach((b) => {
+      const entry = byService.get(b.serviceName) || { name: b.serviceName, count: 0, total: 0 };
+      entry.count += 1;
+      entry.total += b.servicePrice || 0;
+      byService.set(b.serviceName, entry);
+    });
+    return {
+      scheduled: inPeriod.length,
+      completedCount: completed.length,
+      revenue: completed.reduce((sum, b) => sum + (b.servicePrice || 0), 0),
+      pending: inPeriod
+        .filter((b) => b.status === 'confirmed')
+        .reduce((sum, b) => sum + (b.servicePrice || 0), 0),
+      services: Array.from(byService.values()).sort((a, b) => b.total - a.total),
+    };
+  }, [bookings, periodRange]);
 
   // Filtered Bookings
   const filteredBookings = useMemo(() => {
@@ -461,6 +510,64 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                   Seg–Sáb: 10h–13h • 14h–20h · Dom: 10h–14h
                 </span>
               </div>
+            </div>
+
+            {/* Resumo por período: cortes feitos e faturamento */}
+            <div className="bg-[#18181D] border border-zinc-800/90 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[11px] uppercase font-bold text-zinc-400">
+                  Resumo — {periodRange.label}
+                </span>
+                <div className="flex gap-1 bg-zinc-900 rounded-xl p-1 border border-zinc-800">
+                  {([['week', 'Semana'], ['month', 'Mês'], ['year', 'Ano']] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSummaryPeriod(key)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        summaryPeriod === key ? 'bg-gold-500 text-black' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Cortes feitos</span>
+                  <span className="text-2xl font-black text-emerald-400">{periodSummary.completedCount}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Faturado</span>
+                  <span className="text-2xl font-black text-gold-400">{formatCurrency(periodSummary.revenue)}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">A receber</span>
+                  <span className="text-2xl font-black text-zinc-200">{formatCurrency(periodSummary.pending)}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Agendamentos</span>
+                  <span className="text-2xl font-black text-white">{periodSummary.scheduled}</span>
+                </div>
+              </div>
+
+              {periodSummary.services.length > 0 && (
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-2">Por serviço (concluídos)</span>
+                  <ul className="divide-y divide-zinc-800/80">
+                    {periodSummary.services.map((s) => (
+                      <li key={s.name} className="flex items-center justify-between py-2 text-sm">
+                        <span className="text-zinc-200">
+                          {s.name} <span className="text-zinc-500">× {s.count}</span>
+                        </span>
+                        <span className="font-bold text-gold-400">{formatCurrency(s.total)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
             {/* Navigation Tabs */}
