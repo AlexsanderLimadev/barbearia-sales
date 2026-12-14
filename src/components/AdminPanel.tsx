@@ -209,7 +209,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
           bookingId,
           date: booking.date,
           time: booking.time,
-          barber: 'Barbeiro',
+          barber: 'Kauã Sales',
           service: booking.serviceName,
           price: booking.servicePrice,
         });
@@ -236,7 +236,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
       bookingId: '',
       date: todayStr,
       time: '10:00',
-      barber: 'Barbeiro',
+      barber: 'Kauã Sales',
       service: BARBERSHOP_SERVICES[0].name,
       price: String(BARBERSHOP_SERVICES[0].price),
     });
