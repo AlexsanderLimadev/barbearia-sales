@@ -46,7 +46,43 @@ const ERROR_MESSAGES: Record<string, string> = {
   horario_passou: 'Esse horário já passou. Escolha outro, por favor.',
   fora_do_turno: 'O serviço escolhido não cabe até o fim do turno neste horário.',
   pin_invalido: 'PIN de acesso incorreto.',
+  valor_invalido: 'Informe um valor válido (zero ou maior).',
+  servico_obrigatorio: 'Informe o serviço realizado.',
+  nao_encontrado: 'Esse atendimento não existe mais. Atualize a tela.',
 };
+
+/** Atendimento realizado: uma linha por serviço, com barbeiro, data, horário e valor */
+export interface Atendimento {
+  id: string;
+  bookingId?: string;
+  date: string;
+  time: string;
+  barber: string;
+  service: string;
+  price: number;
+}
+
+interface AtendimentoRow {
+  id: string;
+  booking_id: string | null;
+  atendimento_date: string;
+  atendimento_time: string;
+  barber_name: string;
+  service_name: string;
+  price: number | string;
+}
+
+function mapAtendimento(row: AtendimentoRow): Atendimento {
+  return {
+    id: row.id,
+    bookingId: row.booking_id || undefined,
+    date: row.atendimento_date,
+    time: row.atendimento_time.slice(0, 5),
+    barber: row.barber_name,
+    service: row.service_name,
+    price: Number(row.price),
+  };
+}
 
 function toAgendaError(error: { message?: string } | null): AgendaError {
   const raw = (error?.message || '').trim();
@@ -171,4 +207,41 @@ export async function adminToggleBlock(pin: string, date: string, time: string):
   });
   if (error) throw toAgendaError(error);
   return Boolean(data);
+}
+
+// ---- Atendimentos realizados (lançamentos do barbeiro) ----
+
+export async function adminListAtendimentos(pin: string): Promise<Atendimento[]> {
+  const { data, error } = await supabase.rpc('sales_admin_list_atendimentos', { p_pin: pin });
+  if (error) throw toAgendaError(error);
+  return (data as AtendimentoRow[]).map(mapAtendimento);
+}
+
+export interface AtendimentoInput {
+  id?: string; // ausente = novo
+  bookingId?: string;
+  date: string;
+  time: string;
+  barber: string;
+  service: string;
+  price: number;
+}
+
+export async function adminSaveAtendimento(pin: string, input: AtendimentoInput): Promise<void> {
+  const { error } = await supabase.rpc('sales_admin_save_atendimento', {
+    p_pin: pin,
+    p_id: input.id ?? null,
+    p_booking_id: input.bookingId ?? null,
+    p_date: input.date,
+    p_time: input.time,
+    p_barber: input.barber,
+    p_service: input.service,
+    p_price: input.price,
+  });
+  if (error) throw toAgendaError(error);
+}
+
+export async function adminDeleteAtendimento(pin: string, id: string): Promise<void> {
+  const { error } = await supabase.rpc('sales_admin_delete_atendimento', { p_pin: pin, p_id: id });
+  if (error) throw toAgendaError(error);
 }

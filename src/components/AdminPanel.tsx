@@ -27,8 +27,23 @@ import {
   adminSetStatus,
   adminDeleteBooking,
   adminToggleBlock,
+  adminListAtendimentos,
+  adminSaveAtendimento,
+  adminDeleteAtendimento,
 } from '../services/agenda';
-import type { NewBookingInput } from '../services/agenda';
+import type { NewBookingInput, Atendimento } from '../services/agenda';
+import { formatShortDateWithWeek } from '../utils/date-time';
+
+/** Formulário de lançamento de atendimento (valores em texto enquanto o barbeiro digita) */
+interface AtendimentoForm {
+  id?: string;
+  bookingId: string;
+  date: string;
+  time: string;
+  barber: string;
+  service: string;
+  price: string;
+}
 import { formatCurrency, cleanPhoneNumber, formatPhoneNumber } from '../utils/mask';
 
 interface AdminPanelProps {
@@ -74,6 +89,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   // Resumo por período (semana, mês ou ano)
   const [summaryPeriod, setSummaryPeriod] = useState<'week' | 'month' | 'year'>('week');
 
+  // Atendimentos lançados (serviços realizados, com barbeiro, dia, horário e valor)
+  const [atendimentos, setAtendimentos] = useState<Atendimento[]>([]);
+  const [atForm, setAtForm] = useState<AtendimentoForm | null>(null);
+
   const todayStr = useMemo(() => {
     const now = new Date();
     const y = now.getFullYear();
@@ -102,9 +121,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   const refreshData = async (pin: string = adminPin) => {
     if (!pin) return;
     try {
-      const [b, s] = await Promise.all([adminListBookings(pin), adminListBlocks(pin)]);
+      const [b, s, a] = await Promise.all([
+        adminListBookings(pin),
+        adminListBlocks(pin),
+        adminListAtendimentos(pin),
+      ]);
       setBookings(b);
       setBlockedSlots(s);
+      setAtendimentos(a);
       onDataChanged();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao carregar a agenda.');
@@ -141,10 +165,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
 
   const verifyPin = async (candidatePin: string) => {
     try {
-      const [b, s] = await Promise.all([adminListBookings(candidatePin), adminListBlocks(candidatePin)]);
+      const [b, s, a] = await Promise.all([
+        adminListBookings(candidatePin),
+        adminListBlocks(candidatePin),
+        adminListAtendimentos(candidatePin),
+      ]);
       setAdminPin(candidatePin);
       setBookings(b);
       setBlockedSlots(s);
+      setAtendimentos(a);
       setIsAuthenticated(true);
       setPinError('');
       setPinInput('');
@@ -173,6 +202,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   const handleMarkCompleted = async (bookingId: string) => {
     try {
       await adminSetStatus(adminPin, bookingId, 'completed');
+      // Gera o lançamento do atendimento a partir do agendamento, se ainda não existir
+      const booking = bookings.find((b) => b.id === bookingId);
+      if (booking && !atendimentos.some((a) => a.bookingId === bookingId)) {
+        await adminSaveAtendimento(adminPin, {
+          bookingId,
+          date: booking.date,
+          time: booking.time,
+          barber: 'Kauã Sales',
+          service: booking.serviceName,
+          price: booking.servicePrice,
+        });
+      }
       await refreshData();
       showToast('Atendimento marcado como concluído!');
     } catch (err) {
@@ -187,6 +228,65 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
       showToast(isNowBlocked ? `Horário ${time} bloqueado com sucesso!` : `Horário ${time} desbloqueado e liberado!`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Não foi possível bloquear o horário.');
+    }
+  };
+
+  const openNewAtendimento = () => {
+    setAtForm({
+      bookingId: '',
+      date: todayStr,
+      time: '10:00',
+      barber: 'Kauã Sales',
+      service: BARBERSHOP_SERVICES[0].name,
+      price: String(BARBERSHOP_SERVICES[0].price),
+    });
+  };
+
+  const openEditAtendimento = (a: Atendimento) => {
+    setAtForm({
+      id: a.id,
+      bookingId: a.bookingId ?? '',
+      date: a.date,
+      time: a.time,
+      barber: a.barber,
+      service: a.service,
+      price: String(a.price),
+    });
+  };
+
+  const handleSaveAtendimento = async () => {
+    if (!atForm) return;
+    const price = Number(atForm.price.replace(',', '.'));
+    if (!atForm.service || Number.isNaN(price) || price < 0) {
+      showToast('Informe o serviço e um valor válido.');
+      return;
+    }
+    try {
+      await adminSaveAtendimento(adminPin, {
+        id: atForm.id,
+        bookingId: atForm.bookingId || undefined,
+        date: atForm.date,
+        time: atForm.time,
+        barber: atForm.barber,
+        service: atForm.service,
+        price,
+      });
+      setAtForm(null);
+      await refreshData();
+      showToast('Atendimento salvo com sucesso!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível salvar o atendimento.');
+    }
+  };
+
+  const handleDeleteAtendimento = async (a: Atendimento) => {
+    if (!window.confirm(`Apagar o atendimento de ${a.service} (${formatShortDateWithWeek(a.date)} às ${a.time})?`)) return;
+    try {
+      await adminDeleteAtendimento(adminPin, a.id);
+      await refreshData();
+      showToast('Atendimento apagado.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível apagar o atendimento.');
     }
   };
 
@@ -269,28 +369,44 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   }, [summaryPeriod, todayStr]);
 
   // Somas do período: faturado = atendimentos concluídos; a receber = confirmados ainda não concluídos
+  // Atendimentos lançados dentro do período, em ordem de dia e horário
+  const periodAtendimentos = useMemo(() => {
+    return atendimentos
+      .filter((a) => a.date >= periodRange.start && a.date <= periodRange.end)
+      .sort((a, b) => (a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date)));
+  }, [atendimentos, periodRange]);
+
+  // Somas do período: atendimentos lançados + agendamentos concluídos que ainda não têm lançamento
   const periodSummary = useMemo(() => {
-    const inPeriod = bookings.filter(
-      (b) => b.status !== 'cancelled' && b.date >= periodRange.start && b.date <= periodRange.end
+    const inRange = (d: string) => d >= periodRange.start && d <= periodRange.end;
+    const linkedBookingIds = new Set(
+      atendimentos.map((a) => a.bookingId).filter((id): id is string => Boolean(id))
     );
-    const completed = inPeriod.filter((b) => b.status === 'completed');
+    const legacyCompleted = bookings.filter(
+      (b) => b.status === 'completed' && inRange(b.date) && !linkedBookingIds.has(b.id)
+    );
+    const lines = [
+      ...periodAtendimentos.map((a) => ({ name: a.service, price: a.price })),
+      ...legacyCompleted.map((b) => ({ name: b.serviceName, price: b.servicePrice || 0 })),
+    ];
     const byService = new Map<string, { name: string; count: number; total: number }>();
-    completed.forEach((b) => {
-      const entry = byService.get(b.serviceName) || { name: b.serviceName, count: 0, total: 0 };
+    lines.forEach((l) => {
+      const entry = byService.get(l.name) || { name: l.name, count: 0, total: 0 };
       entry.count += 1;
-      entry.total += b.servicePrice || 0;
-      byService.set(b.serviceName, entry);
+      entry.total += l.price;
+      byService.set(l.name, entry);
     });
+    const inPeriod = bookings.filter((b) => b.status !== 'cancelled' && inRange(b.date));
     return {
       scheduled: inPeriod.length,
-      completedCount: completed.length,
-      revenue: completed.reduce((sum, b) => sum + (b.servicePrice || 0), 0),
+      completedCount: lines.length,
+      revenue: lines.reduce((sum, l) => sum + l.price, 0),
       pending: inPeriod
         .filter((b) => b.status === 'confirmed')
         .reduce((sum, b) => sum + (b.servicePrice || 0), 0),
       services: Array.from(byService.values()).sort((a, b) => b.total - a.total),
     };
-  }, [bookings, periodRange]);
+  }, [bookings, atendimentos, periodAtendimentos, periodRange]);
 
   // Filtered Bookings
   const filteredBookings = useMemo(() => {
@@ -568,6 +684,170 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                   </ul>
                 </div>
               )}
+            </div>
+
+            {/* Atendimentos realizados: lançar, editar e apagar */}
+            <div className="bg-[#18181D] border border-zinc-800/90 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[11px] uppercase font-bold text-zinc-400">
+                  Atendimentos — {periodRange.label}
+                </span>
+                {!atForm && (
+                  <button
+                    type="button"
+                    onClick={openNewAtendimento}
+                    className="px-3 py-2 rounded-xl bg-gold-500 text-black text-xs font-bold"
+                  >
+                    + Lançar atendimento
+                  </button>
+                )}
+              </div>
+
+              {atForm && (
+                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4 space-y-3">
+                  <span className="text-xs font-bold text-zinc-300">
+                    {atForm.id ? 'Editar atendimento' : 'Novo atendimento'}
+                  </span>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                      Data
+                      <input
+                        type="date"
+                        value={atForm.date}
+                        onChange={(e) => setAtForm({ ...atForm, date: e.target.value, bookingId: '' })}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                      Horário
+                      <input
+                        type="time"
+                        value={atForm.time}
+                        onChange={(e) => setAtForm({ ...atForm, time: e.target.value })}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                      Barbeiro
+                      <input
+                        type="text"
+                        value={atForm.barber}
+                        onChange={(e) => setAtForm({ ...atForm, barber: e.target.value })}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                      Serviço
+                      <select
+                        value={atForm.service}
+                        onChange={(e) => {
+                          const svc = BARBERSHOP_SERVICES.find((s) => s.name === e.target.value);
+                          setAtForm({
+                            ...atForm,
+                            service: e.target.value,
+                            price: !atForm.id && svc ? String(svc.price) : atForm.price,
+                          });
+                        }}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500"
+                      >
+                        {BARBERSHOP_SERVICES.map((s) => (
+                          <option key={s.id} value={s.name}>{s.name}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                      Valor (R$)
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={atForm.price}
+                        onChange={(e) => setAtForm({ ...atForm, price: e.target.value })}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                      Agendamento do dia
+                      <select
+                        value={atForm.bookingId}
+                        disabled={Boolean(atForm.id)}
+                        onChange={(e) => setAtForm({ ...atForm, bookingId: e.target.value })}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500 disabled:opacity-60"
+                      >
+                        <option value="">Avulso (sem agendamento)</option>
+                        {bookings
+                          .filter((b) => b.date === atForm.date && b.status !== 'cancelled')
+                          .map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.time} · {b.customerName} · {b.serviceName}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAtForm(null)}
+                      className="px-4 py-2 rounded-xl text-xs font-bold text-zinc-300 hover:text-white"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveAtendimento}
+                      className="px-4 py-2 rounded-xl bg-gold-500 text-black text-xs font-bold"
+                    >
+                      Salvar atendimento
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {periodAtendimentos.length === 0 ? (
+                <p className="text-xs text-zinc-500 italic">Nenhum atendimento lançado neste período.</p>
+              ) : (
+                <ul className="divide-y divide-zinc-800/80">
+                  {periodAtendimentos.map((a) => (
+                    <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                      <div className="flex flex-col">
+                        <span className="text-zinc-100 font-semibold">{a.service}</span>
+                        <span className="text-xs text-zinc-400">
+                          {formatShortDateWithWeek(a.date)} · {a.time} · {a.barber}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-gold-400">{formatCurrency(a.price)}</span>
+                        <button
+                          type="button"
+                          onClick={() => openEditAtendimento(a)}
+                          className="text-xs font-bold text-zinc-300 hover:text-white"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAtendimento(a)}
+                          className="text-xs font-bold text-red-400 hover:text-red-300"
+                        >
+                          Apagar
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <p className="text-[11px] text-zinc-500">
+                Agendamentos concluídos antes desta atualização entram no resumo, mas não aparecem nesta lista.
+              </p>
             </div>
 
             {/* Navigation Tabs */}
