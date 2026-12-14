@@ -19,15 +19,16 @@ import {
 import type { Booking, BlockedSlot } from '../types';
 import { BUSINESS_INFO } from '../constants/business';
 import { BARBERSHOP_SERVICES } from '../constants/services';
-import { 
-  loadBookings, 
-  saveBooking,
-  updateBookingStatus, 
-  deleteBooking, 
-  loadBlockedSlots, 
-  toggleBlockSlot, 
-  getAdminPin
-} from '../utils/storage';
+import { ADMIN_START_TIMES } from '../constants/schedule';
+import {
+  adminListBookings,
+  adminListBlocks,
+  adminCreateBooking,
+  adminSetStatus,
+  adminDeleteBooking,
+  adminToggleBlock,
+} from '../services/agenda';
+import type { NewBookingInput } from '../services/agenda';
 import { formatCurrency, cleanPhoneNumber, formatPhoneNumber } from '../utils/mask';
 
 interface AdminPanelProps {
@@ -38,6 +39,7 @@ interface AdminPanelProps {
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataChanged }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [adminPin, setAdminPin] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
@@ -58,7 +60,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   const [quickPhone, setQuickPhone] = useState('');
   const [quickServiceId, setQuickServiceId] = useState(BARBERSHOP_SERVICES[0].id);
   const [quickDate, setQuickDate] = useState('');
-  const [quickTime, setQuickTime] = useState('09:00');
+  const [quickTime, setQuickTime] = useState('10:00');
   const [quickErrors, setQuickErrors] = useState<{ name?: string; phone?: string }>({});
 
   // Notification toast
@@ -67,7 +69,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
 
   // Manual block tool state
   const [blockDate, setBlockDate] = useState('');
-  const [blockTime, setBlockTime] = useState('08:00');
+  const [blockTime, setBlockTime] = useState('10:00');
+
+  // Resumo por período (semana, mês ou ano)
+  const [summaryPeriod, setSummaryPeriod] = useState<'week' | 'month' | 'year'>('week');
 
   const todayStr = useMemo(() => {
     const now = new Date();
@@ -94,10 +99,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     }
   }, [isOpen, todayStr, blockDate, quickDate]);
 
-  const refreshData = () => {
-    setBookings(loadBookings());
-    setBlockedSlots(loadBlockedSlots());
-    onDataChanged();
+  const refreshData = async (pin: string = adminPin) => {
+    if (!pin) return;
+    try {
+      const [b, s] = await Promise.all([adminListBookings(pin), adminListBlocks(pin)]);
+      setBookings(b);
+      setBlockedSlots(s);
+      onDataChanged();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao carregar a agenda.');
+    }
   };
 
   const showToast = (msg: string) => {
@@ -128,14 +139,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     setPinError('');
   };
 
-  const verifyPin = (candidatePin: string) => {
-    const correctPin = getAdminPin();
-    if (candidatePin === correctPin) {
+  const verifyPin = async (candidatePin: string) => {
+    try {
+      const [b, s] = await Promise.all([adminListBookings(candidatePin), adminListBlocks(candidatePin)]);
+      setAdminPin(candidatePin);
+      setBookings(b);
+      setBlockedSlots(s);
       setIsAuthenticated(true);
       setPinError('');
       setPinInput('');
-    } else {
-      setPinError('PIN de acesso incorreto.');
+      onDataChanged();
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'PIN de acesso incorreto.');
       setShakeKey((k) => k + 1);
       setTimeout(() => {
         setPinInput('');
@@ -143,24 +158,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     }
   };
 
-  const handleCancelAndDeleteBooking = (bookingId: string, customerName: string) => {
+  const handleCancelAndDeleteBooking = async (bookingId: string, customerName: string) => {
     if (window.confirm(`Tem certeza que deseja cancelar o agendamento de ${customerName}? O horário será liberado na agenda imediatamente.`)) {
-      deleteBooking(bookingId);
-      refreshData();
-      showToast('Agendamento cancelado com sucesso e horário liberado!');
+      try {
+        await adminDeleteBooking(adminPin, bookingId);
+        await refreshData();
+        showToast('Agendamento cancelado com sucesso e horário liberado!');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Não foi possível cancelar.');
+      }
     }
   };
 
-  const handleMarkCompleted = (bookingId: string) => {
-    updateBookingStatus(bookingId, 'completed');
-    refreshData();
-    showToast('Atendimento marcado como concluído!');
+  const handleMarkCompleted = async (bookingId: string) => {
+    try {
+      await adminSetStatus(adminPin, bookingId, 'completed');
+      await refreshData();
+      showToast('Atendimento marcado como concluído!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível atualizar.');
+    }
   };
 
-  const handleToggleBlock = (date: string, time: string) => {
-    const isNowBlocked = toggleBlockSlot(date, time);
-    refreshData();
-    showToast(isNowBlocked ? `Horário ${time} bloqueado com sucesso!` : `Horário ${time} desbloqueado e liberado!`);
+  const handleToggleBlock = async (date: string, time: string) => {
+    try {
+      const isNowBlocked = await adminToggleBlock(adminPin, date, time);
+      await refreshData();
+      showToast(isNowBlocked ? `Horário ${time} bloqueado com sucesso!` : `Horário ${time} desbloqueado e liberado!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível bloquear o horário.');
+    }
   };
 
   const handleCopyPhone = (phone: string, id: string) => {
@@ -170,7 +197,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  const handleQuickAddBooking = (e: React.FormEvent) => {
+  const handleQuickAddBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: { name?: string; phone?: string } = {};
     if (!quickName.trim()) errors.name = 'Informe o nome do cliente';
@@ -182,8 +209,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
 
     const selectedService = BARBERSHOP_SERVICES.find((s) => s.id === quickServiceId) || BARBERSHOP_SERVICES[0];
 
-    const newBooking: Booking = {
-      id: `manual-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    const input: NewBookingInput = {
       customerName: quickName.trim(),
       customerPhone: quickPhone.trim(),
       serviceId: selectedService.id,
@@ -192,17 +218,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
       serviceDuration: selectedService.durationMinutes,
       date: quickDate,
       time: quickTime,
-      status: 'confirmed',
-      createdAt: new Date().toISOString(),
       notes: 'Agendado manualmente pelo barbeiro',
     };
 
-    saveBooking(newBooking);
-    refreshData();
-    setQuickName('');
-    setQuickPhone('');
-    setActiveTab('bookings');
-    showToast(`Agendamento de ${newBooking.customerName} registrado com sucesso!`);
+    try {
+      await adminCreateBooking(adminPin, input);
+      await refreshData();
+      setQuickName('');
+      setQuickPhone('');
+      setActiveTab('bookings');
+      showToast(`Agendamento de ${input.customerName} registrado com sucesso!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível registrar o agendamento.');
+    }
   };
 
   // Metrics
@@ -217,6 +245,52 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
   const todayRevenue = useMemo(() => {
     return todayBookings.reduce((sum, b) => sum + (b.servicePrice || 0), 0);
   }, [todayBookings]);
+
+  // Período do resumo: semana (seg–dom), mês ou ano corrente
+  const periodRange = useMemo(() => {
+    const now = new Date();
+    const toStr = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    if (summaryPeriod === 'week') {
+      const day = now.getDay(); // 0 = domingo
+      const start = new Date(now);
+      start.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+      const end = new Date(start);
+      end.setDate(start.getDate() + 6);
+      return { start: toStr(start), end: toStr(end), label: 'Esta semana' };
+    }
+    if (summaryPeriod === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      return { start: toStr(start), end: toStr(end), label: 'Este mês' };
+    }
+    return { start: `${now.getFullYear()}-01-01`, end: `${now.getFullYear()}-12-31`, label: 'Este ano' };
+  }, [summaryPeriod, todayStr]);
+
+  // Somas do período: faturado = atendimentos concluídos; a receber = confirmados ainda não concluídos
+  const periodSummary = useMemo(() => {
+    const inPeriod = bookings.filter(
+      (b) => b.status !== 'cancelled' && b.date >= periodRange.start && b.date <= periodRange.end
+    );
+    const completed = inPeriod.filter((b) => b.status === 'completed');
+    const byService = new Map<string, { name: string; count: number; total: number }>();
+    completed.forEach((b) => {
+      const entry = byService.get(b.serviceName) || { name: b.serviceName, count: 0, total: 0 };
+      entry.count += 1;
+      entry.total += b.servicePrice || 0;
+      byService.set(b.serviceName, entry);
+    });
+    return {
+      scheduled: inPeriod.length,
+      completedCount: completed.length,
+      revenue: completed.reduce((sum, b) => sum + (b.servicePrice || 0), 0),
+      pending: inPeriod
+        .filter((b) => b.status === 'confirmed')
+        .reduce((sum, b) => sum + (b.servicePrice || 0), 0),
+      services: Array.from(byService.values()).sort((a, b) => b.total - a.total),
+    };
+  }, [bookings, periodRange]);
 
   // Filtered Bookings
   const filteredBookings = useMemo(() => {
@@ -287,7 +361,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
               <button
                 type="button"
                 onClick={() => {
-                  setIsAuthenticated(false);
+                  setIsAuthenticated(false); setAdminPin('');
                   setPinInput('');
                   showToast('Sessão encerrada com segurança');
                 }}
@@ -433,9 +507,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                   Horário de Hoje
                 </span>
                 <span className="text-xs font-bold text-zinc-300">
-                  08h-12h • 14h-23h
+                  Seg–Sáb: 10h–13h • 14h–20h · Dom: 10h–14h
                 </span>
               </div>
+            </div>
+
+            {/* Resumo por período: cortes feitos e faturamento */}
+            <div className="bg-[#18181D] border border-zinc-800/90 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[11px] uppercase font-bold text-zinc-400">
+                  Resumo — {periodRange.label}
+                </span>
+                <div className="flex gap-1 bg-zinc-900 rounded-xl p-1 border border-zinc-800">
+                  {([['week', 'Semana'], ['month', 'Mês'], ['year', 'Ano']] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSummaryPeriod(key)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        summaryPeriod === key ? 'bg-gold-500 text-black' : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Cortes feitos</span>
+                  <span className="text-2xl font-black text-emerald-400">{periodSummary.completedCount}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Faturado</span>
+                  <span className="text-2xl font-black text-gold-400">{formatCurrency(periodSummary.revenue)}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">A receber</span>
+                  <span className="text-2xl font-black text-zinc-200">{formatCurrency(periodSummary.pending)}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Agendamentos</span>
+                  <span className="text-2xl font-black text-white">{periodSummary.scheduled}</span>
+                </div>
+              </div>
+
+              {periodSummary.services.length > 0 && (
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-2">Por serviço (concluídos)</span>
+                  <ul className="divide-y divide-zinc-800/80">
+                    {periodSummary.services.map((s) => (
+                      <li key={s.name} className="flex items-center justify-between py-2 text-sm">
+                        <span className="text-zinc-200">
+                          {s.name} <span className="text-zinc-500">× {s.count}</span>
+                        </span>
+                        <span className="font-bold text-gold-400">{formatCurrency(s.total)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
             {/* Navigation Tabs */}
@@ -778,36 +910,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                         onChange={(e) => setQuickTime(e.target.value)}
                         className="w-full px-3 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white focus:outline-none focus:border-gold-500"
                       >
-                        <optgroup label="Manhã (08h às 12h)">
-                          <option value="08:00">08:00</option>
-                          <option value="08:30">08:30</option>
-                          <option value="09:00">09:00</option>
-                          <option value="09:30">09:30</option>
-                          <option value="10:00">10:00</option>
-                          <option value="10:30">10:30</option>
-                          <option value="11:00">11:00</option>
-                          <option value="11:30">11:30</option>
-                        </optgroup>
-                        <optgroup label="Tarde/Noite (14h às 23h)">
-                          <option value="14:00">14:00</option>
-                          <option value="14:30">14:30</option>
-                          <option value="15:00">15:00</option>
-                          <option value="15:30">15:30</option>
-                          <option value="16:00">16:00</option>
-                          <option value="16:30">16:30</option>
-                          <option value="17:00">17:00</option>
-                          <option value="17:30">17:30</option>
-                          <option value="18:00">18:00</option>
-                          <option value="18:30">18:30</option>
-                          <option value="19:00">19:00</option>
-                          <option value="19:30">19:30</option>
-                          <option value="20:00">20:00</option>
-                          <option value="20:30">20:30</option>
-                          <option value="21:00">21:00</option>
-                          <option value="21:30">21:30</option>
-                          <option value="22:00">22:00</option>
-                          <option value="22:30">22:30</option>
-                        </optgroup>
+{ADMIN_START_TIMES.map((t) => (
+  <option key={t} value={t}>{t}</option>
+))}
                       </select>
                     </div>
                   </div>
@@ -849,43 +954,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
 
                     <div>
                       <label className="block text-[11px] uppercase font-bold text-zinc-400 mb-1.5">
-                        Horário (08:00 - 22:30)
+                        Horário (10:00 - 19:30)
                       </label>
                       <select
                         value={blockTime}
                         onChange={(e) => setBlockTime(e.target.value)}
                         className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-gold-500"
                       >
-                        <optgroup label="Turno Manhã">
-                          <option value="08:00">08:00</option>
-                          <option value="08:30">08:30</option>
-                          <option value="09:00">09:00</option>
-                          <option value="09:30">09:30</option>
-                          <option value="10:00">10:00</option>
-                          <option value="10:30">10:30</option>
-                          <option value="11:00">11:00</option>
-                          <option value="11:30">11:30</option>
-                        </optgroup>
-                        <optgroup label="Turno Tarde/Noite">
-                          <option value="14:00">14:00</option>
-                          <option value="14:30">14:30</option>
-                          <option value="15:00">15:00</option>
-                          <option value="15:30">15:30</option>
-                          <option value="16:00">16:00</option>
-                          <option value="16:30">16:30</option>
-                          <option value="17:00">17:00</option>
-                          <option value="17:30">17:30</option>
-                          <option value="18:00">18:00</option>
-                          <option value="18:30">18:30</option>
-                          <option value="19:00">19:00</option>
-                          <option value="19:30">19:30</option>
-                          <option value="20:00">20:00</option>
-                          <option value="20:30">20:30</option>
-                          <option value="21:00">21:00</option>
-                          <option value="21:30">21:30</option>
-                          <option value="22:00">22:00</option>
-                          <option value="22:30">22:30</option>
-                        </optgroup>
+{ADMIN_START_TIMES.map((t) => (
+  <option key={t} value={t}>{t}</option>
+))}
                       </select>
                     </div>
 
@@ -947,7 +1025,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
           <span>Sales Hair Style Management</span>
           <button
             onClick={() => {
-              setIsAuthenticated(false);
+              setIsAuthenticated(false); setAdminPin('');
               onClose();
             }}
             className="text-zinc-400 hover:text-white transition-colors"

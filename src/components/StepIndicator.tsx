@@ -13,8 +13,8 @@ export const StepIndicator: React.FC<StepIndicatorProps> = ({
   canNavigateToStep = () => true,
 }) => {
   const steps = [
-    { number: 1, label: 'Serviço', icon: Scissors },
-    { number: 2, label: 'Data & Hora', icon: Calendar },
+    { number: 1, label: 'Data & Hora', icon: Calendar },
+    { number: 2, label: 'Serviço', icon: Scissors },
     { number: 3, label: 'Identificação', icon: UserCheck },
   ];
 

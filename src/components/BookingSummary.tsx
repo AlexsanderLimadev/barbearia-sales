@@ -24,49 +24,29 @@ export const BookingSummary: React.FC<BookingSummaryProps> = ({
   isSubmitting = false,
 }) => {
   const getButtonText = () => {
-    if (currentStep === 1) return 'Avançar para Data e Horário';
+    if (currentStep === 1) return 'Avançar para Serviço';
     if (currentStep === 2) return 'Avançar para Identificação';
     return isSubmitting ? 'Confirmando Horário...' : 'Confirmar Agendamento';
   };
 
   const isButtonDisabled = () => {
-    if (currentStep === 1) return !service;
-    if (currentStep === 2) return !service || !dateStr || !timeStr;
+    if (currentStep === 1) return !dateStr || !timeStr;
+    if (currentStep === 2) return !service;
     return isSubmitting;
   };
+
+  const disabled = isButtonDisabled();
 
   return (
     <>
       {/* Desktop Sticky Summary Card */}
-      <div className="hidden lg:block sticky top-28 bg-[#121215] border border-zinc-800 rounded-3xl p-6 shadow-xl">
+      <div className="hidden lg:block sticky top-8 bg-[#121215] border border-zinc-800 rounded-3xl p-6 shadow-xl">
         <h3 className="text-base font-bold text-white uppercase tracking-wider text-zinc-400 mb-4 pb-3 border-b border-zinc-800">
           Resumo do Agendamento
         </h3>
 
-        {/* Selected Service */}
-        <div className="mb-4">
-          <span className="text-xs text-zinc-400 uppercase tracking-wider font-semibold block mb-1">
-            Serviço
-          </span>
-          {service ? (
-            <div className="flex items-center justify-between bg-zinc-900/80 p-3 rounded-xl border border-zinc-800/80">
-              <div className="flex items-center gap-2.5">
-                <Scissors className="w-4 h-4 text-gold-400" />
-                <span className="font-bold text-white text-sm">{service.name}</span>
-              </div>
-              <span className="text-xs text-zinc-400 font-medium">
-                {service.durationMinutes} min
-              </span>
-            </div>
-          ) : (
-            <div className="p-3 bg-zinc-900/40 rounded-xl border border-dashed border-zinc-800 text-xs text-zinc-500 italic">
-              Nenhum serviço selecionado ainda
-            </div>
-          )}
-        </div>
-
         {/* Selected Date & Time */}
-        <div className="mb-5">
+        <div className="mb-4">
           <span className="text-xs text-zinc-400 uppercase tracking-wider font-semibold block mb-1">
             Data e Horário
           </span>
@@ -84,6 +64,28 @@ export const BookingSummary: React.FC<BookingSummaryProps> = ({
           ) : (
             <div className="p-3 bg-zinc-900/40 rounded-xl border border-dashed border-zinc-800 text-xs text-zinc-500 italic">
               Escolha a data e o horário
+            </div>
+          )}
+        </div>
+
+        {/* Selected Service */}
+        <div className="mb-5">
+          <span className="text-xs text-zinc-400 uppercase tracking-wider font-semibold block mb-1">
+            Serviço
+          </span>
+          {service ? (
+            <div className="flex items-center justify-between bg-zinc-900/80 p-3 rounded-xl border border-zinc-800/80">
+              <div className="flex items-center gap-2.5">
+                <Scissors className="w-4 h-4 text-gold-400" />
+                <span className="font-bold text-white text-sm">{service.name}</span>
+              </div>
+              <span className="text-xs text-zinc-400 font-medium">
+                {service.durationMinutes} min
+              </span>
+            </div>
+          ) : (
+            <div className="p-3 bg-zinc-900/40 rounded-xl border border-dashed border-zinc-800 text-xs text-zinc-500 italic">
+              {dateStr && timeStr ? 'Escolha o serviço' : 'Nenhum serviço selecionado ainda'}
             </div>
           )}
         </div>
@@ -106,10 +108,10 @@ export const BookingSummary: React.FC<BookingSummaryProps> = ({
         {/* Action Button */}
         <button
           type="button"
-          disabled={isButtonDisabled()}
+          disabled={disabled}
           onClick={onNextStep}
           className={`w-full py-4 px-5 rounded-2xl font-bold text-sm tracking-wide flex items-center justify-center gap-2 transition-all duration-300 shadow-md ${
-            isButtonDisabled()
+            disabled
               ? 'bg-zinc-800/80 text-zinc-500 cursor-not-allowed border border-zinc-800'
               : 'bg-gradient-to-r from-gold-400 via-gold-500 to-gold-400 hover:from-gold-300 hover:to-gold-500 text-black shadow-gold-glow hover:shadow-gold-glow/80 active:scale-[0.99]'
           }`}
@@ -132,7 +134,7 @@ export const BookingSummary: React.FC<BookingSummaryProps> = ({
       {/* Mobile Fixed Bottom Sticky Bar */}
       <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#121215]/95 backdrop-blur-lg border-t border-zinc-800/90 px-4 py-3 pb-safe shadow-[0_-8px_25px_rgba(0,0,0,0.6)]">
         <div className="max-w-md mx-auto flex items-center justify-between gap-3">
-          
+
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="text-[11px] text-zinc-400 font-medium">Total:</span>
@@ -141,17 +143,17 @@ export const BookingSummary: React.FC<BookingSummaryProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-zinc-300 truncate font-medium">
-              {service ? service.name : 'Selecione um serviço'}
-              {timeStr ? ` • ${timeStr}` : ''}
+              {timeStr ? `${timeStr} • ` : ''}
+              {service ? service.name : 'Escolha o serviço'}
             </p>
           </div>
 
           <button
             type="button"
-            disabled={isButtonDisabled()}
+            disabled={disabled}
             onClick={onNextStep}
             className={`py-3.5 px-5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all select-none active:scale-95 ${
-              isButtonDisabled()
+              disabled
                 ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed opacity-80'
                 : 'bg-gradient-to-r from-gold-400 to-gold-500 text-black shadow-gold-sm font-extrabold'
             }`}

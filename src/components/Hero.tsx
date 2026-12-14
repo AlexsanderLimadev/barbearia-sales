@@ -20,13 +20,13 @@ export const Hero: React.FC<HeroProps> = ({ onScrollToBooking }) => {
   return (
     <section className="relative overflow-hidden pt-8 pb-10 sm:pt-14 sm:pb-16 border-b border-zinc-900">
       {/* Background ambient lighting in warm gold tone */}
-      <div 
-        className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] h-[300px] bg-gold-500/10 rounded-full blur-[110px] pointer-events-none -z-10" 
-        aria-hidden="true" 
+      <div
+        className="absolute top-0 left-1/2 -translate-x-1/2 w-[500px] h-[300px] bg-gold-500/10 rounded-full blur-[110px] pointer-events-none -z-10"
+        aria-hidden="true"
       />
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center">
-        
+
         {/* Dynamic Status Pill */}
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs sm:text-sm font-medium mb-6 shadow-sm backdrop-blur-md transition-all duration-300">
           <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ${status.colorClass}`}>
@@ -43,8 +43,7 @@ export const Hero: React.FC<HeroProps> = ({ onScrollToBooking }) => {
 
         {/* Hero Title */}
         <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white mb-4 leading-[1.15]">
-          Estilo & Precisão em <br className="hidden sm:inline" />
-          <span className="text-gold-gradient">Cada Detalhe</span>
+          <span className="text-gold-gradient">Especialistas na imagem masculina</span>
         </h1>
 
         {/* Subtitle */}
@@ -56,7 +55,7 @@ export const Hero: React.FC<HeroProps> = ({ onScrollToBooking }) => {
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 text-xs sm:text-sm text-zinc-300 mb-8">
           <div className="flex items-center gap-2 bg-[#121215] border border-zinc-800/80 px-3.5 py-2 rounded-xl">
             <Clock className="w-4 h-4 text-gold-400" />
-            <span>Seg a Seg: 08h-12h e 14h-23h</span>
+            <span>{BUSINESS_INFO.scheduleText}</span>
           </div>
           <div className="flex items-center gap-2 bg-[#121215] border border-zinc-800/80 px-3.5 py-2 rounded-xl">
             <MapPin className="w-4 h-4 text-gold-400" />
