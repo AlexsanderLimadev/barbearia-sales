@@ -55,6 +55,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 export interface Atendimento {
   id: string;
   bookingId?: string;
+  customerName?: string;
   date: string;
   time: string;
   barber: string;
@@ -65,6 +66,7 @@ export interface Atendimento {
 interface AtendimentoRow {
   id: string;
   booking_id: string | null;
+  cliente: string | null;
   atendimento_date: string;
   atendimento_time: string;
   barber_name: string;
@@ -76,6 +78,7 @@ function mapAtendimento(row: AtendimentoRow): Atendimento {
   return {
     id: row.id,
     bookingId: row.booking_id || undefined,
+    customerName: row.cliente || undefined,
     date: row.atendimento_date,
     time: row.atendimento_time.slice(0, 5),
     barber: row.barber_name,
@@ -220,6 +223,7 @@ export async function adminListAtendimentos(pin: string): Promise<Atendimento[]>
 export interface AtendimentoInput {
   id?: string; // ausente = novo
   bookingId?: string;
+  customerName?: string;
   date: string;
   time: string;
   barber: string;
@@ -237,6 +241,7 @@ export async function adminSaveAtendimento(pin: string, input: AtendimentoInput)
     p_barber: input.barber,
     p_service: input.service,
     p_price: input.price,
+    p_cliente: input.customerName ?? null,
   });
   if (error) throw toAgendaError(error);
 }
