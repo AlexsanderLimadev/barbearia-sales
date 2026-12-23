@@ -41,6 +41,7 @@ interface AtendimentoForm {
   date: string;
   time: string;
   barber: string;
+  customerName: string;
   service: string;
   price: string;
 }
@@ -210,6 +211,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
           date: booking.date,
           time: booking.time,
           barber: 'Kauã Sales',
+          customerName: booking.customerName,
           service: booking.serviceName,
           price: booking.servicePrice,
         });
@@ -237,6 +239,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
       date: todayStr,
       time: '10:00',
       barber: 'Kauã Sales',
+      customerName: '',
       service: BARBERSHOP_SERVICES[0].name,
       price: String(BARBERSHOP_SERVICES[0].price),
     });
@@ -249,6 +252,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
       date: a.date,
       time: a.time,
       barber: a.barber,
+      customerName: a.customerName ?? '',
       service: a.service,
       price: String(a.price),
     });
@@ -268,6 +272,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
         date: atForm.date,
         time: atForm.time,
         barber: atForm.barber,
+        customerName: atForm.customerName.trim() || undefined,
         service: atForm.service,
         price,
       });
@@ -386,8 +391,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
       (b) => b.status === 'completed' && inRange(b.date) && !linkedBookingIds.has(b.id)
     );
     const lines = [
-      ...periodAtendimentos.map((a) => ({ name: a.service, price: a.price })),
-      ...legacyCompleted.map((b) => ({ name: b.serviceName, price: b.servicePrice || 0 })),
+      ...periodAtendimentos.map((a) => ({ name: a.service, price: a.price, client: a.customerName })),
+      ...legacyCompleted.map((b) => ({ name: b.serviceName, price: b.servicePrice || 0, client: b.customerName })),
     ];
     const byService = new Map<string, { name: string; count: number; total: number }>();
     lines.forEach((l) => {
@@ -400,6 +405,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
     return {
       scheduled: inPeriod.length,
       completedCount: lines.length,
+      clients: new Set(lines.map((l) => l.client).filter(Boolean)).size,
       revenue: lines.reduce((sum, l) => sum + l.price, 0),
       pending: inPeriod
         .filter((b) => b.status === 'confirmed')
@@ -664,8 +670,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                   <span className="text-2xl font-black text-zinc-200">{formatCurrency(periodSummary.pending)}</span>
                 </div>
                 <div>
-                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Agendamentos</span>
-                  <span className="text-2xl font-black text-white">{periodSummary.scheduled}</span>
+                  <span className="text-[11px] uppercase font-bold text-zinc-400 block mb-1">Clientes atendidos</span>
+                  <span className="text-2xl font-black text-white">{periodSummary.clients}</span>
                 </div>
               </div>
 
@@ -773,11 +779,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                     </label>
 
                     <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                      Cliente (opcional)
+                      <input
+                        type="text"
+                        value={atForm.customerName}
+                        disabled={Boolean(atForm.bookingId)}
+                        onChange={(e) => setAtForm({ ...atForm, customerName: e.target.value })}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500 disabled:opacity-60"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
                       Agendamento do dia
                       <select
                         value={atForm.bookingId}
                         disabled={Boolean(atForm.id)}
-                        onChange={(e) => setAtForm({ ...atForm, bookingId: e.target.value })}
+                        onChange={(e) => {
+                          const picked = bookings.find((b) => b.id === e.target.value);
+                          setAtForm({
+                            ...atForm,
+                            bookingId: e.target.value,
+                            customerName: picked ? picked.customerName : atForm.customerName,
+                          });
+                        }}
                         className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-500 disabled:opacity-60"
                       >
                         <option value="">Avulso (sem agendamento)</option>
@@ -821,6 +845,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ isOpen, onClose, onDataC
                         <span className="text-zinc-100 font-semibold">{a.service}</span>
                         <span className="text-xs text-zinc-400">
                           {formatShortDateWithWeek(a.date)} · {a.time} · {a.barber}
+                          {a.customerName ? ` · Cliente: ${a.customerName}` : ''}
                         </span>
                       </div>
                       <div className="flex items-center gap-3">
